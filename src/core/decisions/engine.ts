@@ -68,20 +68,20 @@ export function decisionMessages(request: DecisionRequest): ChatMessage[] {
   }
   const questions = Object.entries(request.questions).map(([key, question]) => {
     if (question.type === 'choice') {
-      const options = Object.entries(question.criteria ?? {}).map(([name, text]) => `  - "${name}": ${clip(text, 800)}`).join('\n');
-      return `"${key}" (choice): ${question.instructions}\n  Options:\n${options}`;
+      const options = Object.entries(question.criteria ?? {}).map(([name, text]) => `  - ${JSON.stringify(name)}: ${clip(text, 800)}`).join('\n');
+      return `${JSON.stringify(key)} (choice): ${question.instructions}\n  Options:\n${options}`;
     }
-    return `"${key}" (yes/no): ${question.instructions}`;
+    return `${JSON.stringify(key)} (yes/no): ${question.instructions}`;
   });
   const shape = Object.entries(request.questions).map(([key, question]) => question.type === 'choice'
-    ? `"${key}": {"probabilities": {${Object.keys(question.criteria ?? {}).map(name => `"${name}": 0.0`).join(', ')}}}`
-    : `"${key}": {"yes": 0.0}`).join(', ');
+    ? `${JSON.stringify(key)}: {"probabilities": {${Object.keys(question.criteria ?? {}).map(name => `${JSON.stringify(name)}: 0.0`).join(', ')}}}`
+    : `${JSON.stringify(key)}: 0.0`).join(', ');
   return [
     {
       role: 'system',
       content: 'You are a calibrated decision model. Read the situation and answer every question with probabilities, not prose. '
         + 'For a choice question give every option a probability; they sum to 1. For a yes/no question give the probability that the answer is yes. '
-        + 'Use the exact question keys and option names. Answer at once without explaining. Reply with one JSON object and nothing else.',
+        + 'For yes/no return a number directly. Use the exact question keys and option names. Keep reasoning minimal; decide immediately. Reply with one minified JSON object and nothing else.',
     },
     {
       role: 'user',
@@ -111,16 +111,19 @@ export function readDecisionAnswers(request: DecisionRequest, text: string): Rec
   const answers: Record<string, DecisionAnswer> = {};
   for (const [key, question] of Object.entries(request.questions)) {
     const raw = reply[key] as Record<string, unknown> | number | undefined;
+    if (raw === undefined) throw new ProviderError(`Missing decision answer: ${key}`, 'upstream', 502);
     if (question.type === 'choice') {
       const names = Object.keys(question.criteria ?? {});
       const given = (raw && typeof raw === 'object' ? (raw.probabilities ?? raw) : {}) as Record<string, unknown>;
       const weights = names.map(name => Math.max(0, Number(given[name]) || 0));
       const total = weights.reduce((sum, weight) => sum + weight, 0);
+      if (!Number.isFinite(total) || total <= 0) throw new ProviderError(`Invalid decision probabilities: ${key}`, 'upstream', 502);
       const probabilities = Object.fromEntries(names.map((name, index) => [name, total > 0 ? weights[index]! / total : 1 / names.length]));
       const choice = names.reduce((best, name) => probabilities[name]! > probabilities[best]! ? name : best, names[0]!);
       answers[key] = { type: 'choice', choice, confidence: probabilities[choice]!, probabilities };
     } else {
-      const yes = probability(typeof raw === 'object' && raw ? raw.yes ?? raw.noul ?? raw.probability : raw) ?? 0.5;
+      const yes = probability(typeof raw === 'object' && raw ? raw.yes ?? raw.noul ?? raw.probability : raw);
+      if (yes === undefined) throw new ProviderError(`Invalid decision probability: ${key}`, 'upstream', 502);
       answers[key] = question.type === 'boolean'
         ? { type: 'boolean', boolean: yes >= 0.5, probability: yes }
         : { type: 'noul', noul: yes, confidence: Math.max(yes, 1 - yes) };

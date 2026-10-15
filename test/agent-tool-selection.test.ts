@@ -27,6 +27,14 @@ describe('tool selection', () => {
     expect(await selector.select(small, [{ role: 'user', content: 'fix it' }])).toEqual({ tools: small, before: 11, after: 11, dropped: [] });
   });
 
+  test('does not spend decision requests selecting ordinary workspace tools', async () => {
+    const decide = judge(() => false);
+    const selector = new ToolSelector(decide);
+    const workspace = [...core, ...['read_file', 'write_file', 'terminal', 'search_files', 'patch', 'process', 'exec_command', 'write_stdin', 'apply_patch', 'view', 'ls'].map(name => tool(name))];
+    expect((await selector.select(workspace, [{ role: 'user', content: 'fix the test' }])).tools).toEqual(workspace);
+    expect(decide.calls).toHaveLength(0);
+  });
+
   test('keeps core and already used tools, asks about the rest and caches the answer per task', async () => {
     const decide = judge(name => name.endsWith('_3'));
     const selector = new ToolSelector(decide);

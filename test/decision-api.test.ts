@@ -32,13 +32,13 @@ describe('decision API', () => {
       'gate::prose_suffices': { type: 'noul', noul: 0.1, confidence: 0.9 },
       flag: { type: 'boolean', boolean: true, probability: 0.8 },
     });
-    expect(readDecisionAnswers(request, '{}').which).toEqual({ type: 'choice', choice: 'pptx', confidence: 0.5, probabilities: { pptx: 0.5, docx: 0.5 } });
+    expect(() => readDecisionAnswers(request, '{}')).toThrow('Missing decision answer');
     expect(() => readDecisionAnswers(request, 'no json here')).toThrow('did not answer with JSON');
   });
 
   test('passes the reader to the completion so a bad answer can move on to another model', async () => {
     const request = readDecisionRequest(skillRequest);
-    const replies = ['not json', '{"which": {"probabilities": {"docx": 1}}}'];
+    const replies = ['not json', '{"which": {"probabilities": {"docx": 1}}, "gate::prose_suffices": 0.1, "flag": 0.9}'];
     const result = await decide(request, async (_messages, read) => {
       for (const reply of replies) {
         try {

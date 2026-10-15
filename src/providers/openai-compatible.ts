@@ -11,6 +11,7 @@ import { readLines } from '../core/streaming/sse.ts';
 import { KeyPool, parseKeyList, rotatesKey } from '../core/accounts/key-pool.ts';
 import { looksVisionCapable } from '../core/models/vision.ts';
 import { keepLatestImages } from '../core/providers/prompt.ts';
+import { hasImplicitThinking, splitLfmReasoning } from '../core/streaming/reasoning.ts';
 
 export interface OpenAICompatibleConfig {
   id: string;
@@ -228,7 +229,7 @@ export class OpenAICompatibleProvider implements Provider {
     const response = await (this.config.fetch ?? fetch)(`${target.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...this.headers(target.apiKey) },
-      body: JSON.stringify({ ...this.config.extraBody, model, messages: this.oneImage.has(request.model) ? keepLatestImages(request.messages) : request.messages, stream: true, ...(tools ? { tools, tool_choice: 'auto' } : {}) }),
+      body: JSON.stringify({ ...this.config.extraBody, model, messages: this.oneImage.has(request.model) ? keepLatestImages(request.messages) : request.messages, stream: true, ...(tools ? { tools, tool_choice: 'auto' } : {}), ...(request.maxTokens !== undefined ? { max_tokens: request.maxTokens } : {}), ...(request.temperature !== undefined ? { temperature: request.temperature } : {}) }),
       signal: context.signal,
     });
     if (!response.ok) {
@@ -241,6 +242,7 @@ export class OpenAICompatibleProvider implements Provider {
       }
       throw await upstreamError(`${this.config.label} completion`, response);
     }
-    return { chunks: openAIChunks(response.body) };
+    const chunks = openAIChunks(response.body);
+    return { chunks: hasImplicitThinking(model) ? splitLfmReasoning(chunks) : chunks };
   }
 }
