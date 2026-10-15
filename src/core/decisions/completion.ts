@@ -9,6 +9,13 @@ export interface DecisionCompletionOptions {
   timeoutMs?: number;
   hedgeMs?: number;
   cacheMs?: number;
+  reasoningTokens?: number;
+}
+
+export function decisionBudget(models: readonly string[], isReasoning: (model: string) => boolean): DecisionCompletionOptions {
+  // A pure reasoning model counts thinking against max_tokens. An answer-only
+  // budget can exhaust its allowance without producing a single JSON token.
+  return models.length && models.every(isReasoning) ? { timeoutMs: 30_000, reasoningTokens: 1024 } : {};
 }
 
 export class DecisionCompletion {
@@ -17,15 +24,15 @@ export class DecisionCompletion {
 
   constructor(private readonly open: OpenDecision, private readonly options: DecisionCompletionOptions = {}) {}
 
-  async complete<T>(models: string[], messages: ChatMessage[], read: (text: string) => T): Promise<{ answers: T; model: string }> {
+  async complete<T>(models: string[], messages: ChatMessage[], read: (text: string) => T, budget: DecisionCompletionOptions = {}): Promise<{ answers: T; model: string }> {
     if (!models.length) throw new ProviderError('No API model is available for decisions', 'unavailable', 503);
-    const key = createHash('sha256').update(JSON.stringify([models, messages])).digest('hex');
+    const key = createHash('sha256').update(JSON.stringify([models, messages, budget])).digest('hex');
     const cached = this.cache.get(key);
     if (cached && cached.until > Date.now()) return { answers: read(cached.reply.text), model: cached.reply.model };
     this.cache.delete(key);
     let work = this.pending.get(key);
     if (!work) {
-      work = this.run(models, messages, read).then(reply => {
+      work = this.run(models, messages, read, budget).then(reply => {
         this.cache.set(key, { reply, until: Date.now() + (this.options.cacheMs ?? 30_000) });
         if (this.cache.size > 200) this.cache.delete(this.cache.keys().next().value!);
         return reply;
@@ -36,12 +43,12 @@ export class DecisionCompletion {
     return { answers: read(reply.text), model: reply.model };
   }
 
-  private run<T>(models: string[], messages: ChatMessage[], read: (text: string) => T): Promise<Reply> {
-    const timeoutMs = this.options.timeoutMs ?? 8_000;
+  private run<T>(models: string[], messages: ChatMessage[], read: (text: string) => T, budget: DecisionCompletionOptions): Promise<Reply> {
+    const timeoutMs = budget.timeoutMs ?? this.options.timeoutMs ?? 8_000;
     const hedgeMs = this.options.hedgeMs ?? 750;
     // Budget grows with the requested answer shape, not the size of the history.
     const shape = String(messages.at(-1)?.content ?? '').split('Reply as JSON:').at(-1) ?? '';
-    const maxTokens = Math.min(16_384, Math.max(256, Math.ceil(shape.length / 2) + 128));
+    const maxTokens = Math.min(16_384, Math.max(256, Math.ceil(shape.length / 2) + 128) + (budget.reasoningTokens ?? this.options.reasoningTokens ?? 0));
     return new Promise((resolve, reject) => {
       const controllers: AbortController[] = [];
       const failures: string[] = [];

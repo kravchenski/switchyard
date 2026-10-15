@@ -23,7 +23,7 @@ import { restoreShellCalls, rewriteShellCalls, rtkRewriter, type RtkRewrite } fr
 import { TOOL_SELECTION_THRESHOLD, ToolSelector } from '../core/agents/tools.ts';
 import { AGENT_BEHAVIOR } from '../core/agents/behavior.ts';
 import { decide, readDecisionRequest, type DecisionAnswer, type DecisionRequest } from '../core/decisions/engine.ts';
-import { DecisionCompletion } from '../core/decisions/completion.ts';
+import { decisionBudget, DecisionCompletion } from '../core/decisions/completion.ts';
 import { rankModels } from '../core/models/stats.ts';
 import type { ImageProvider } from '../core/images/images.ts';
 import { generateImages, listImageModels } from '../api/images.ts';
@@ -1003,7 +1003,9 @@ const decisionCompletion = new DecisionCompletion(async (model, messages, signal
 });
 
 function completeDecision(messages: ChatMessage[], read: (text: string) => Record<string, DecisionAnswer>, requested?: string) {
-    return decisionCompletion.complete(decisionModels(requested), messages, read);
+    const models = decisionModels(requested);
+    const budget = decisionBudget(models, model => hasImplicitThinking(model) || Boolean(registry.resolve(model)?.capabilities(model).reasoning));
+    return decisionCompletion.complete(models, messages, read, budget);
 }
 
 const deciderKey = () => process.env.NVIDIA_API_KEY?.split(',')[0]?.trim() || credentialStore.list('nvidia')[0]?.token;

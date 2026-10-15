@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DecisionCompletion } from '../src/core/decisions/completion.ts';
+import { decisionBudget, DecisionCompletion } from '../src/core/decisions/completion.ts';
 import { decisionMessages, readDecisionAnswers, readDecisionRequest } from '../src/core/decisions/engine.ts';
 import type { ChatChunk, ProviderStream } from '../src/core/providers/provider.ts';
 
@@ -10,6 +10,20 @@ const reply = (text = '{"keep":0.9}'): ProviderStream => ({ chunks: (async funct
 const stalled = (signal: AbortSignal) => new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
 
 describe('fast decisions', () => {
+  test('reserves thinking tokens only when all available candidates need reasoning', async () => {
+    const thinks = (model: string) => model === 'lfm';
+    expect(decisionBudget(['fast', 'lfm'], thinks)).toEqual({});
+    expect(decisionBudget([], thinks)).toEqual({});
+    const budget = decisionBudget(['lfm'], thinks);
+    expect(budget).toEqual({ timeoutMs: 30_000, reasoningTokens: 1024 });
+    let sentBudget = 0;
+    const runner = new DecisionCompletion(async (_model, _messages, _signal, maxTokens) => {
+      sentBudget = maxTokens;
+      return reply();
+    });
+    await runner.complete(['lfm'], messages, read, budget);
+    expect(sentBudget).toBe(1280);
+  });
   test('hedges a stalled connection and aborts the loser as soon as valid JSON wins', async () => {
     const started: string[] = [];
     let firstSignal: AbortSignal | undefined;
