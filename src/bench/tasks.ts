@@ -1,6 +1,11 @@
+import { DECK_BRIEF, deckFailures } from './deck.ts';
+import { largeProjectFiles } from './large-project.ts';
+import { RESEARCH_WEB, researchFailures, type WebPage } from './web.ts';
+
 type BenchCheck =
   | { kind: 'tests'; forbidden?: Array<{ pattern: RegExp; reason: string }> }
-  | { kind: 'answer'; pattern: RegExp };
+  | { kind: 'answer'; pattern: RegExp }
+  | { kind: 'rubric'; failures: (root: string) => string[] };
 
 export interface BenchTask {
   id: string;
@@ -8,6 +13,8 @@ export interface BenchTask {
   prompt: string;
   files: Record<string, string>;
   check: BenchCheck;
+  web?: WebPage[];
+  maxTurns?: number;
 }
 
 export const TEST_FILE = 'check.test.ts';
@@ -65,5 +72,29 @@ export const BENCH_TASKS: BenchTask[] = [
       'config/services/payments.json': '{\n  "name": "payments",\n  "environments": { "staging": { "port": 8422 }, "production": { "port": 8421 } }\n}\n',
     },
     check: { kind: 'answer', pattern: /\b8421\b/ },
+  },
+  {
+    id: 'fix-large-project',
+    title: 'Fix three bugs in a large project',
+    prompt: 'This shop project has failing invoice tests. The bugs are somewhere in the code under src/, not in the tests. Find every cause, fix them without changing the tests, and make all tests pass.',
+    files: largeProjectFiles(),
+    check: { kind: 'tests' },
+    maxTurns: 30,
+  },
+  {
+    id: 'design-deck',
+    title: 'Design a slide deck from a brief',
+    prompt: 'You are the lead UI/UX designer. Read brief.md and build the investor deck it asks for as one self-contained slides.html. Follow every requirement in the brief.',
+    files: { 'brief.md': DECK_BRIEF },
+    check: { kind: 'rubric', failures: deckFailures },
+    maxTurns: 20,
+  },
+  {
+    id: 'web-research',
+    title: 'Research a fix on the web and apply it',
+    prompt: 'Our app pins quiverdb in package.json. Search the web for the quiverdb release that actually fixes the data corruption bug CVE-2031-1180, then set the dependency to that exact version. Check the official sources, not only search snippets.',
+    files: { 'package.json': '{\n  "name": "ledger-app",\n  "private": true,\n  "dependencies": {\n    "quiverdb": "4.1.3",\n    "zod": "3.23.8"\n  }\n}\n' },
+    check: { kind: 'rubric', failures: researchFailures },
+    web: RESEARCH_WEB,
   },
 ];

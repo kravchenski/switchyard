@@ -14,11 +14,12 @@ Options:
   --runs <n>          Runs of every task per model (default: 1)
   --base-url <url>    Gateway Chat Completions endpoint (default: http://127.0.0.1:3260/v1)
   --api-key <key>     Gateway key (default: GATEWAY_API_KEY)
-  --max-turns <n>     Model turns per task before giving up (default: 15)
+  --max-turns <n>     Model turns per task before giving up (default: 15, more for the large tasks)
   --json <file>       Also write every result as JSON
 
 Each task runs in a fresh temporary folder. The model gets file tools and run_tests, no shell,
-but run_tests executes the code it writes, so run the benchmark where that is acceptable.`;
+but run_tests executes the code it writes, so run the benchmark where that is acceptable.
+web-research uses a simulated offline web, so results do not depend on live search.`;
 
 function option(args: string[], name: string) {
   const index = args.indexOf(name);
@@ -48,7 +49,8 @@ try {
   if (unknown.length) throw new Error(`Unknown task: ${unknown.join(', ')}`);
   const tasks = wanted ? BENCH_TASKS.filter(task => wanted.includes(task.id)) : BENCH_TASKS;
   const runs = count(option(args, '--runs'), '--runs', 1);
-  const maxTurns = count(option(args, '--max-turns'), '--max-turns', 15);
+  const maxTurnsOption = option(args, '--max-turns');
+  const maxTurns = maxTurnsOption === undefined ? undefined : count(maxTurnsOption, '--max-turns', 15);
   const baseUrl = option(args, '--base-url') ?? 'http://127.0.0.1:3260/v1';
   const apiKey = option(args, '--api-key') ?? process.env.GATEWAY_API_KEY;
   const results: TaskResult[] = [];

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import { TEST_FILE, type BenchTask } from './tasks.ts';
+import { fetchPage, searchWeb } from './web.ts';
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -31,17 +32,25 @@ export interface TaskResult {
 type Message = Record<string, unknown>;
 type ToolCall = { id?: string; function?: { name?: string; arguments?: string } };
 
-const SYSTEM_PROMPT = 'You are a coding agent working inside a small project. Use the tools to look at files, change them and run the tests. Do not describe commands in text: call the tools. When the task is done, reply with a short final answer.';
+const SYSTEM_PROMPT = 'You are a coding agent working inside a project. Use the tools to look at files, change them and, when the project has tests, run them. Do not describe commands in text: call the tools. When the task is done, reply with a short final answer.';
 const OUTPUT_LIMIT = 4000;
 const TEST_TIMEOUT_MS = 30_000;
 
-const BENCH_TOOLS = [
+const FILE_TOOLS = [
   tool('list_files', 'List the files in the project, or in one folder of it.', { path: { type: 'string', description: 'Folder relative to the project root; omit for the whole project.' } }, []),
   tool('read_file', 'Read a file of the project.', { path: { type: 'string', description: 'File path relative to the project root.' } }, ['path']),
   tool('write_file', 'Create or replace a file with the given content.', { path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content']),
   tool('edit_file', 'Replace one exact piece of text in a file.', { path: { type: 'string' }, old_text: { type: 'string', description: 'Text that occurs exactly once in the file.' }, new_text: { type: 'string' } }, ['path', 'old_text', 'new_text']),
-  tool('run_tests', 'Run the project tests and return their output.', {}, []),
 ];
+const TEST_TOOL = tool('run_tests', 'Run the project tests and return their output.', {}, []);
+const WEB_TOOLS = [
+  tool('web_search', 'Search the web and return the top results with their titles, urls and snippets.', { query: { type: 'string' } }, ['query']),
+  tool('fetch_url', 'Fetch a web page by url and return its text.', { url: { type: 'string' } }, ['url']),
+];
+
+export function toolsFor(task: BenchTask) {
+  return [...FILE_TOOLS, ...(TEST_FILE in task.files ? [TEST_TOOL] : []), ...(task.web ? WEB_TOOLS : [])];
+}
 
 function tool(name: string, description: string, properties: Record<string, unknown>, required: string[]) {
   return { type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } };
@@ -70,9 +79,18 @@ export function runTests(root: string) {
   return { passed: result.exitCode === 0, output: output.slice(-OUTPUT_LIMIT) };
 }
 
-function executeTool(root: string, name: string, args: Record<string, unknown>): { ok: boolean; output: string } {
-  if (!BENCH_TOOLS.some(entry => entry.function.name === name)) {
-    return { ok: false, output: `Error: unknown tool ${name}. Use one of ${BENCH_TOOLS.map(entry => entry.function.name).join(', ')}.` };
+function executeTool(root: string, task: BenchTask, name: string, args: Record<string, unknown>): { ok: boolean; output: string } {
+  const tools = toolsFor(task);
+  if (!tools.some(entry => entry.function.name === name)) {
+    return { ok: false, output: `Error: unknown tool ${name}. Use one of ${tools.map(entry => entry.function.name).join(', ')}.` };
+  }
+  if (name === 'web_search') {
+    if (typeof args.query !== 'string' || !args.query.trim()) return { ok: false, output: 'Error: give a search query.' };
+    return { ok: true, output: searchWeb(task.web ?? [], args.query) };
+  }
+  if (name === 'fetch_url') {
+    const page = typeof args.url === 'string' ? fetchPage(task.web ?? [], args.url) : undefined;
+    return page ? { ok: true, output: page } : { ok: false, output: `Error: could not fetch ${String(args.url)}` };
   }
   if (name === 'run_tests') {
     const { passed, output } = runTests(root);
@@ -140,6 +158,15 @@ function finalCheck(task: BenchTask, root: string, answer: string) {
   if (task.check.kind === 'answer') {
     return task.check.pattern.test(answer) ? undefined : 'the answer is wrong';
   }
+  if (task.check.kind === 'rubric') {
+    const failures = task.check.failures(root);
+    return failures.length ? failures.join('; ') : undefined;
+  }
+  let tests = '';
+  try {
+    tests = readFileSync(join(root, TEST_FILE), 'utf8');
+  } catch {}
+  if (tests !== task.files[TEST_FILE]) return 'the tests were changed';
   if (!runTests(root).passed) return 'the tests still fail';
   for (const rule of task.check.forbidden ?? []) {
     const offender = listFiles(root, root).find(file => file !== TEST_FILE && rule.pattern.test(readFileSync(join(root, file), 'utf8')));
@@ -162,7 +189,7 @@ export async function runBenchTask(task: BenchTask, options: BenchOptions): Prom
   let answer = '';
   try {
     for (;;) {
-      if (result.turns >= (options.maxTurns ?? 15)) {
+      if (result.turns >= (options.maxTurns ?? task.maxTurns ?? 15)) {
         result.reason = 'turn limit reached';
         break;
       }
@@ -170,7 +197,7 @@ export async function runBenchTask(task: BenchTask, options: BenchOptions): Prom
       const response = await (options.fetch ?? fetch)(`${options.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}) },
-        body: JSON.stringify({ model: options.model, messages, tools: BENCH_TOOLS, tool_choice: 'auto', stream: false, conversation_id: conversationId }),
+        body: JSON.stringify({ model: options.model, messages, tools: toolsFor(task), tool_choice: 'auto', stream: false, conversation_id: conversationId }),
         signal: AbortSignal.timeout(options.requestTimeoutMs ?? 240_000),
       });
       const body = await response.json().catch(() => null) as { choices?: Array<{ message?: { content?: string | null; tool_calls?: ToolCall[] } }>; error?: { message?: string } } | null;
@@ -190,7 +217,7 @@ export async function runBenchTask(task: BenchTask, options: BenchOptions): Prom
         result.toolCalls++;
         const name = call.function?.name ?? '';
         const args = parseArguments(call.function?.arguments);
-        const outcome = args ? executeTool(root, name, args) : { ok: false, output: 'Error: the arguments are not a JSON object.' };
+        const outcome = args ? executeTool(root, task, name, args) : { ok: false, output: 'Error: the arguments are not a JSON object.' };
         if (!outcome.ok) result.badToolCalls++;
         messages.push({ role: 'tool', tool_call_id: call.id ?? `${name}-${result.toolCalls}`, name, content: outcome.output });
       }

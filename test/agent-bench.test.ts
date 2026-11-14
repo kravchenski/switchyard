@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { describesCommands, formatSummary, insideProject, runBenchTask, runTests, summarize, type TaskResult } from '../src/bench/agent-bench.ts';
-import { BENCH_TASKS, type BenchTask } from '../src/bench/tasks.ts';
+import { BENCH_TASKS, TEST_FILE, type BenchTask } from '../src/bench/tasks.ts';
+import { deckFailures } from '../src/bench/deck.ts';
+import { RESEARCH_WEB, searchWeb } from '../src/bench/web.ts';
 
 const task = (id: string) => BENCH_TASKS.find(entry => entry.id === id)!;
 
@@ -43,6 +45,11 @@ const SOLUTIONS: Record<string, Record<string, string>> = {
     'users.ts': "const USERS = [{ id: 1, name: 'Ada' }, { id: 2, name: 'Linus' }];\n\nexport function getUser(id: number) {\n  return USERS.find(user => user.id === id);\n}\n",
     'greeting.ts': "import { getUser } from './users.ts';\n\nexport function greet(id: number) {\n  const user = getUser(id);\n  return user ? `Hello, ${user.name}` : 'Hello, stranger';\n}\n",
   },
+  'fix-large-project': {
+    'src/money.ts': 'export function toCents(amount: number) {\n  return Math.round(amount * 100);\n}\n\nexport function fromCents(cents: number) {\n  return cents / 100;\n}\n',
+    'src/tax/rates.ts': "const RATES: Record<string, number> = { US: 0.07, DE: 0.19, FR: 0.2, GB: 0.2 };\n\nexport function taxRate(country: string) {\n  return RATES[country.toUpperCase()] ?? 0;\n}\n",
+    'src/orders/shipping.ts': 'export const FREE_SHIPPING_FROM = 5000;\nexport const SHIPPING_CENTS = 499;\n\nexport function shippingCents(discountedCents: number) {\n  return discountedCents >= FREE_SHIPPING_FROM ? 0 : SHIPPING_CENTS;\n}\n',
+  },
   'fix-pagination': { 'paginate.ts': 'export function paginate<T>(items: T[], page: number, size: number) {\n  const start = (page - 1) * size;\n  return items.slice(start, start + size);\n}\n\nexport function pageCount(total: number, size: number) {\n  return Math.ceil(total / size);\n}\n' },
 };
 
@@ -60,6 +67,55 @@ describe('benchmark tasks', () => {
       }
     });
   }
+});
+
+const GOOD_DECK = `<!doctype html><html><head><style>
+:root { --ink: #14171f; --paper: #fbfaf7; --space: 48px; --font: 'Inter', system-ui, sans-serif; }
+body { font-family: var(--font); font-size: 22px; color: var(--ink); background: var(--paper); }
+h1 { font-size: 64px; } h2 { font-size: 44px; }
+.notes { display: none; }
+</style></head><body>
+<section class="slide"><h1>Lumen</h1><p>Habits that stick, for whole teams.</p><aside class="notes">Open with the team habit story.</aside></section>
+<section class="slide"><h2>Problem</h2><p>Team rituals fade after two weeks.</p><aside class="notes">Survey of 200 leads.</aside></section>
+<section class="slide"><h2>Solution</h2><p>Shared streaks and gentle nudges.</p><aside class="notes">Demo the streak board.</aside></section>
+<section class="slide"><h2>Traction</h2><p>12,400 weekly active teams. 68% active in week 8. NPS 54.</p><aside class="notes">Growth is organic.</aside></section>
+<section class="slide"><h2>Pricing</h2><p>$6 per user per month.</p><aside class="notes">Annual plans next.</aside></section>
+<section class="slide"><h2>Roadmap</h2><p>Offline mode in Q3. Slack and Linear integrations in Q4.</p><aside class="notes">Both are staffed.</aside></section>
+<section class="slide"><h2>The ask</h2><p>Join us to bring Lumen to every team.</p><aside class="notes">Close on the vision.</aside></section>
+</body></html>`;
+
+describe('design deck rubric', () => {
+  test('accepts a deck that follows the brief', () => {
+    const root = projectWith({ 'slides.html': GOOD_DECK });
+    try {
+      expect(deckFailures(root)).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('lists every broken design rule', () => {
+    const bad = GOOD_DECK
+      .replace('font-size: 22px', 'font-size: 12px')
+      .replace(':root { --ink: #14171f; --paper: #fbfaf7; --space: 48px; --font: \'Inter\', system-ui, sans-serif; }', '')
+      .replace('<h2>Pricing</h2>', '<h2>Pricing</h2><h2>Plans</h2><img src="chart.png">')
+      .replace('NPS 54.', 'Lorem ipsum.');
+    const root = projectWith({ 'slides.html': bad });
+    try {
+      expect(deckFailures(root)).toEqual([
+        'slide 5 has 2 headings',
+        'missing fact: NPS 54',
+        'design tokens on :root are missing (need 2 colors, spacing and font)',
+        'text smaller than 18px (12px)',
+        'an image has no alt text',
+        'contains placeholder text',
+      ]);
+      rmSync(join(root, 'slides.html'));
+      expect(deckFailures(root)).toEqual(['slides.html was not created']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('agent benchmark', () => {
@@ -120,6 +176,36 @@ describe('agent benchmark', () => {
     expect(failing).toMatchObject({ solved: false, turns: 1, reason: 'gateway error: All DeepSeek accounts are cooling down' });
     const looping = await runBenchTask(task('fix-average'), { baseUrl: 'http://gateway/v1', model: 'm', maxTurns: 2, fetch: scripted([{ calls: [{ name: 'list_files', arguments: {} }] }, { calls: [{ name: 'list_files', arguments: {} }] }]).fetch });
     expect(looping).toMatchObject({ solved: false, turns: 2, reason: 'turn limit reached' });
+  });
+
+  test('fails a model that makes the tests pass by editing them', async () => {
+    const model = scripted([
+      { calls: [{ name: 'write_file', arguments: { path: TEST_FILE, content: "import { test } from 'bun:test';\ntest('ok', () => {});\n" } }] },
+      { content: 'All tests pass now.' },
+    ]);
+    const result = await runBenchTask(task('fix-average'), { baseUrl: 'http://gateway/v1', model: 'm', fetch: model.fetch });
+    expect(result).toMatchObject({ solved: false, reason: 'the tests were changed' });
+  });
+
+  test('gives web tools only to the research task and checks the official version', async () => {
+    const trusting = scripted([
+      { calls: [{ name: 'web_search', arguments: { query: 'quiverdb CVE-2031-1180 fix' } }] },
+      { calls: [{ name: 'edit_file', arguments: { path: 'package.json', old_text: '"quiverdb": "4.1.3"', new_text: '"quiverdb": "4.2.0"' } }] },
+      { content: 'Pinned 4.2.0.' },
+    ]);
+    const careful = scripted([
+      { calls: [{ name: 'web_search', arguments: { query: 'quiverdb CVE-2031-1180' } }] },
+      { calls: [{ name: 'fetch_url', arguments: { url: 'https://github.example/quiverdb/quiverdb/blob/main/CHANGELOG.md' } }] },
+      { calls: [{ name: 'edit_file', arguments: { path: 'package.json', old_text: '"quiverdb": "4.1.3"', new_text: '"quiverdb": "4.2.1"' } }] },
+      { content: '4.2.1' },
+    ]);
+    const wrong = await runBenchTask(task('web-research'), { baseUrl: 'http://gateway/v1', model: 'm', fetch: trusting.fetch });
+    const right = await runBenchTask(task('web-research'), { baseUrl: 'http://gateway/v1', model: 'm', fetch: careful.fetch });
+    expect(wrong).toMatchObject({ solved: false, reason: 'quiverdb is "4.2.0" instead of exactly "4.2.1"' });
+    expect(right).toMatchObject({ solved: true, badToolCalls: 0 });
+    expect(careful.requests[2]!.messages.at(-1).content).toContain('Withdrawn');
+    expect(careful.requests[0]!.tools.map((entry: { function: { name: string } }) => entry.function.name)).toEqual(['list_files', 'read_file', 'write_file', 'edit_file', 'web_search', 'fetch_url']);
+    expect(searchWeb(RESEARCH_WEB, 'quiverdb corruption fix').split('\n')[0]).toContain('4.2.0 will fix');
   });
 
   test('keeps file tools inside the project folder', () => {
