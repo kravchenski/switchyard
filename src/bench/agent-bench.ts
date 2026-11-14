@@ -226,7 +226,7 @@ export async function runBenchTask(task: BenchTask, options: BenchOptions): Prom
     }
     const failure = finalCheck(task, root, answer);
     result.solved = !failure && !result.reason;
-    if (!result.reason) result.reason = failure;
+    if (!result.reason && failure) result.reason = result.answer === '' ? `empty reply; ${failure}` : failure;
   } catch (error) {
     result.reason = error instanceof Error ? error.message.slice(0, 300) : String(error);
   } finally {
