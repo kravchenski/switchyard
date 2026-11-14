@@ -226,6 +226,7 @@ describe('agent benchmark', () => {
     const result = (model: string, solved: boolean, seconds: number): TaskResult => ({ task: 't', model, solved, turns: 3, toolCalls: 3, badToolCalls: 0, textCommands: solved ? 0 : 1, seconds });
     const summary = summarize([result('slow', true, 30), result('slow', true, 40), result('fast', true, 10), result('fast', false, 12), result('best', true, 20), result('best', true, 22)]);
     expect(summary.map(entry => [entry.model, entry.solved, entry.medianSeconds])).toEqual([['best', 2, 21], ['slow', 2, 35], ['fast', 1, 11]]);
-    expect(formatSummary(summary).split('\n')[0]).toBe('model  solved  median time  avg turns  bad tool calls  commands as text');
+    expect(formatSummary(summary).split('\n')[0]).toBe('model  solved  median time  avg turns  bad tool calls  commands as text  gateway errors');
+    expect(summarize([{ ...result('down', false, 0), reason: 'gateway error: HTTP 503' }, { ...result('down', false, 0), reason: 'skipped: provider unavailable' }])[0]!.gatewayErrors).toBe(2);
   });
 });

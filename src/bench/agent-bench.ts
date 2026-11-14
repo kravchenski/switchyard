@@ -242,6 +242,11 @@ export interface ModelSummary {
   turns: number;
   badToolCalls: number;
   textCommands: number;
+  gatewayErrors: number;
+}
+
+export function isGatewayError(result: TaskResult) {
+  return Boolean(result.reason?.startsWith('gateway error') || result.reason?.startsWith('skipped'));
 }
 
 function median(values: number[]) {
@@ -263,6 +268,7 @@ export function summarize(results: TaskResult[]): ModelSummary[] {
       turns: Math.round((own.reduce((sum, result) => sum + result.turns, 0) / own.length) * 10) / 10,
       badToolCalls: own.reduce((sum, result) => sum + result.badToolCalls, 0),
       textCommands: own.reduce((sum, result) => sum + result.textCommands, 0),
+      gatewayErrors: own.filter(isGatewayError).length,
     };
   }).sort((a, b) => b.solved / b.tasks - a.solved / a.tasks || a.medianSeconds - b.medianSeconds);
 }
@@ -275,8 +281,9 @@ export function formatSummary(summaries: ModelSummary[]) {
     String(entry.turns),
     String(entry.badToolCalls),
     String(entry.textCommands),
+    String(entry.gatewayErrors),
   ]);
-  const header = ['model', 'solved', 'median time', 'avg turns', 'bad tool calls', 'commands as text'];
+  const header = ['model', 'solved', 'median time', 'avg turns', 'bad tool calls', 'commands as text', 'gateway errors'];
   const widths = header.map((title, column) => Math.max(title.length, ...rows.map(row => row[column]!.length)));
   const line = (cells: string[]) => cells.map((cell, column) => cell.padEnd(widths[column]!)).join('  ');
   return [line(header), line(widths.map(width => '-'.repeat(width))), ...rows.map(line)].join('\n');

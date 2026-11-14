@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 
-import { formatSummary, runBenchTask, summarize, type TaskResult } from '../src/bench/agent-bench.ts';
+import { formatSummary, isGatewayError, runBenchTask, summarize, type TaskResult } from '../src/bench/agent-bench.ts';
 import { BENCH_TASKS } from '../src/bench/tasks.ts';
 
 const HELP = `Measure how well each model works as a coding agent through the gateway.
@@ -17,6 +17,7 @@ Options:
   --max-turns <n>     Model turns per task before giving up (default: 15, more for the large tasks)
   --json <file>       Also write every result as JSON
 
+After two gateway errors in a row the remaining tasks of that model are skipped.
 Each task runs in a fresh temporary folder. The model gets file tools and run_tests, no shell,
 but run_tests executes the code it writes, so run the benchmark where that is acceptable.
 web-research uses a simulated offline web, so results do not depend on live search.`;
@@ -55,9 +56,13 @@ try {
   const apiKey = option(args, '--api-key') ?? process.env.GATEWAY_API_KEY;
   const results: TaskResult[] = [];
   for (const model of models) {
+    let failedInARow = 0;
     for (let run = 0; run < runs; run++) {
       for (const task of tasks) {
-        const result = await runBenchTask(task, { baseUrl, model, apiKey, maxTurns });
+        const result: TaskResult = failedInARow >= 2
+          ? { task: task.id, model, solved: false, reason: 'skipped: provider unavailable', turns: 0, toolCalls: 0, badToolCalls: 0, textCommands: 0, seconds: 0 }
+          : await runBenchTask(task, { baseUrl, model, apiKey, maxTurns });
+        failedInARow = isGatewayError(result) ? failedInARow + 1 : 0;
         results.push(result);
         const status = result.solved ? 'solved' : `failed: ${result.reason}`;
         console.log(`${model.padEnd(32)} ${task.id.padEnd(20)} ${String(result.seconds).padStart(6)}s  ${result.turns} turns  ${status}`);
