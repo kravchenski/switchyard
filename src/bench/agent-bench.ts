@@ -48,7 +48,7 @@ const WEB_TOOLS = [
   tool('fetch_url', 'Fetch a web page by url and return its text.', { url: { type: 'string' } }, ['url']),
 ];
 
-export function toolsFor(task: BenchTask) {
+function toolsFor(task: BenchTask) {
   return [...FILE_TOOLS, ...(TEST_FILE in task.files ? [TEST_TOOL] : []), ...(task.web ? WEB_TOOLS : [])];
 }
 
