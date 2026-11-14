@@ -16,6 +16,7 @@ Options:
   --api-key <key>     Gateway key (default: GATEWAY_API_KEY)
   --max-turns <n>     Model turns per task before giving up (default: 15, more for the large tasks)
   --json <file>       Also write every result as JSON
+  --keep <dir>        Keep the files each task ended with in <dir>/<model>/<task>
 
 After two gateway errors in a row the remaining tasks of that model are skipped.
 Each task runs in a fresh temporary folder. The model gets file tools and run_tests, no shell,
@@ -54,6 +55,7 @@ try {
   const maxTurns = maxTurnsOption === undefined ? undefined : count(maxTurnsOption, '--max-turns', 15);
   const baseUrl = option(args, '--base-url') ?? 'http://127.0.0.1:3260/v1';
   const apiKey = option(args, '--api-key') ?? process.env.GATEWAY_API_KEY;
+  const keepDir = option(args, '--keep');
   const results: TaskResult[] = [];
   for (const model of models) {
     let failedInARow = 0;
@@ -61,7 +63,7 @@ try {
       for (const task of tasks) {
         const result: TaskResult = failedInARow >= 2
           ? { task: task.id, model, solved: false, reason: 'skipped: provider unavailable', turns: 0, toolCalls: 0, badToolCalls: 0, textCommands: 0, seconds: 0 }
-          : await runBenchTask(task, { baseUrl, model, apiKey, maxTurns });
+          : await runBenchTask(task, { baseUrl, model, apiKey, maxTurns, keepDir });
         failedInARow = isGatewayError(result) ? failedInARow + 1 : 0;
         results.push(result);
         const status = result.solved ? 'solved' : `failed: ${result.reason}`;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -206,6 +206,16 @@ describe('agent benchmark', () => {
     expect(careful.requests[2]!.messages.at(-1).content).toContain('Withdrawn');
     expect(careful.requests[0]!.tools.map((entry: { function: { name: string } }) => entry.function.name)).toEqual(['list_files', 'read_file', 'write_file', 'edit_file', 'web_search', 'fetch_url']);
     expect(searchWeb(RESEARCH_WEB, 'quiverdb corruption fix').split('\n')[0]).toContain('4.2.0 will fix');
+  });
+
+  test('keeps the files a task ended with when asked', async () => {
+    const keepDir = mkdtempSync(join(tmpdir(), 'bench-keep-'));
+    try {
+      await runBenchTask(task('find-config-value'), { baseUrl: 'http://gateway/v1', model: 'qwen-chat/qwen3.8-max', keepDir, fetch: scripted([{ calls: [{ name: 'write_file', arguments: { path: 'answer.txt', content: '8421' } }] }, { content: '8421' }]).fetch });
+      expect(readFileSync(join(keepDir, 'qwen-chat_qwen3.8-max', 'find-config-value', 'answer.txt'), 'utf8')).toBe('8421');
+    } finally {
+      rmSync(keepDir, { recursive: true, force: true });
+    }
   });
 
   test('keeps file tools inside the project folder', () => {

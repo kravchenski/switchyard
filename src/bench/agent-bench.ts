@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
@@ -15,6 +15,7 @@ export interface BenchOptions {
   requestTimeoutMs?: number;
   fetch?: FetchLike;
   now?: () => number;
+  keepDir?: string;
 }
 
 export interface TaskResult {
@@ -231,6 +232,7 @@ export async function runBenchTask(task: BenchTask, options: BenchOptions): Prom
     result.reason = error instanceof Error ? error.message.slice(0, 300) : String(error);
   } finally {
     result.seconds = Math.round((now() - startedAt) / 100) / 10;
+    if (options.keepDir) cpSync(root, join(options.keepDir, options.model.replace(/[^\w.-]+/g, '_'), task.id), { recursive: true });
     rmSync(root, { recursive: true, force: true });
   }
   return result;
