@@ -27,6 +27,7 @@ export interface TaskResult {
   badToolCalls: number;
   textCommands: number;
   seconds: number;
+  answer?: string;
 }
 
 type Message = Record<string, unknown>;
@@ -209,6 +210,7 @@ export async function runBenchTask(task: BenchTask, options: BenchOptions): Prom
       const calls = message.tool_calls ?? [];
       if (!calls.length) {
         answer = message.content ?? '';
+        result.answer = answer.slice(0, 500);
         if (describesCommands(answer)) result.textCommands++;
         break;
       }
@@ -246,7 +248,7 @@ export interface ModelSummary {
 }
 
 export function isGatewayError(result: TaskResult) {
-  return Boolean(result.reason?.startsWith('gateway error') || result.reason?.startsWith('skipped'));
+  return Boolean(result.reason?.startsWith('gateway error') || result.reason?.startsWith('skipped') || /timed out/i.test(result.reason ?? ''));
 }
 
 function median(values: number[]) {
