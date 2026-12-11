@@ -125,17 +125,6 @@ export const FREE_API_PROVIDERS: ApiProviderDefinition[] = [
     modelFilter: isApiChatModel,
   },
   {
-    id: 'github-models',
-    label: 'GitHub Models',
-    baseUrl: 'https://models.github.ai/inference',
-    modelsUrl: 'https://models.github.ai/catalog/models',
-    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
-    apiKeyEnv: 'GITHUB_MODELS_API_KEY',
-    keyUrl: 'https://github.com/settings/personal-access-tokens/new',
-    namespace: true,
-    modelFilter: isApiChatModel,
-  },
-  {
     id: 'huggingface',
     label: 'Hugging Face',
     baseUrl: 'https://router.huggingface.co/v1',

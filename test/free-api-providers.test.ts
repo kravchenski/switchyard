@@ -66,7 +66,7 @@ describe('free API providers', () => {
   test('every provider has a unique id, an env variable and a key page', () => {
     const ids = API_KEY_PROVIDERS.map(provider => provider.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toEqual(['nvidia', 'openrouter', 'groq', 'gemini', 'cerebras', 'mistral', 'sambanova', 'github-models', 'huggingface', 'bigmodel', 'cohere', 'aion', 'ovhcloud', 'llm7', 'zai', 'ollama-cloud', 'opencode-zen', 'kilo', 'cloudflare', 'tokenharbor', 'aihubmix', 'ashna', 'nararouter', 'xkiro']);
+    expect(ids).toEqual(['nvidia', 'openrouter', 'groq', 'gemini', 'cerebras', 'mistral', 'sambanova', 'huggingface', 'bigmodel', 'cohere', 'aion', 'ovhcloud', 'llm7', 'zai', 'ollama-cloud', 'opencode-zen', 'kilo', 'cloudflare', 'tokenharbor', 'aihubmix', 'ashna', 'nararouter', 'xkiro']);
     for (const provider of FREE_API_PROVIDERS) {
       expect(provider.apiKeyEnv).toMatch(/^[A-Z0-9_]+_API_KEY$/);
       expect(provider.keyUrl).toStartWith('https://');
@@ -144,19 +144,6 @@ describe('more free providers', () => {
     expect(calls.every(call => call.auth === undefined)).toBeTrue();
   });
 
-  test('GitHub Models reads its catalog URL, sends GitHub headers and needs a token', async () => {
-    const calls: Array<{ url: string; headers: Record<string, string> }> = [];
-    const fetchFn = (async (url: string, init: RequestInit = {}) => {
-      calls.push({ url, headers: init.headers as Record<string, string> });
-      return Response.json([{ id: 'openai/gpt-4.1' }, { id: 'openai/text-embedding-3-large' }]);
-    }) as unknown as typeof fetch;
-    expect(createApiProvider(definition('github-models'), { env: {} }).health().available).toBeFalse();
-    const provider = createApiProvider(definition('github-models'), { env: { GITHUB_MODELS_API_KEY: 'ghp' }, fetch: fetchFn });
-    expect(await provider.listModels()).toEqual(['github-models/openai/gpt-4.1']);
-    expect(calls[0]!.url).toBe('https://models.github.ai/catalog/models');
-    expect(calls[0]!.headers).toMatchObject({ Accept: 'application/vnd.github+json', Authorization: 'Bearer ghp' });
-    expect(await verifyProviderKey(definition('github-models'), 'ghp', fetchFn)).toBe(2);
-  });
 
   test('BigModel keeps only its free flash models', async () => {
     const { fetchFn } = upstream(['glm-4-flash-250414', 'glm-4.6', 'glm-4.5-flash', 'GLM-4.7-Flash', 'glm-5.3-flash', 'glm-5.3-flashx', 'embedding-3']);
