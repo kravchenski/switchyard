@@ -1,74 +1,47 @@
 # Switchyard desktop design system
 
-Soft and friendly: a warm canvas, white cards that float on soft shadows, round shapes, large type and plenty of air. The app should feel calm, like a well-made consumer app, not like an admin panel.
+A tool for developers that looks like one: four colors, a pixel font for everything you scan, a monospace font for everything you read, hard edges and thin lines. No rounded corners, no shadows, no tinted panels, no colored logos.
 
 Every value below lives in `src/ui.rs`. Change a token there, never inline in a page.
 
-## Principles
+## Palette
 
-- **Four places.** Home, Providers, Requests, Settings. A provider opens from its tile, never from the sidebar.
-- **Home answers one question first:** is the gateway running, and where do I point my client.
-- **Tiles, not tables,** for things a person picks. Tables only for logs.
-- **Shadows in light, borders in dark.** Cards have no border in light mode and a quiet border in dark mode.
-- **One accent.** Blue marks the primary action, the selected nav icon and links. Status colors only mean status.
-- **Say it in plain words.** Labels read as sentences a person would say: "Add key", "Ready", "Your gateway is stopped".
-
-## Color
+Four colors. Everything else is a step between two of them.
 
 | Token | Role | Light | Dark |
 | --- | --- | --- | --- |
-| `CANVAS` | Page background | `#F6F5F2` | `#17161A` |
-| `SIDEBAR` | Sidebar | `#EFEDE8` | `#1D1C21` |
-| `SURFACE` | Cards | `#FFFFFF` | `#232227` |
-| `SUBTLE` | Card hover, inset rows | `#F8F7F4` | `#28272D` |
-| `HOVER` | Hover on canvas and sidebar | `#EBE9E4` | `#2E2D33` |
-| `SELECTED` | Selected nav item | `#FFFFFE` | `#34333A` |
-| `BORDER` | Dividers, dark card border | `#EBE8E3` | `#302F35` |
-| `BORDER_STRONG` | Input focus, strong dividers | `#DCD8D1` | `#403E46` |
-| `TEXT` | Body text | `#1F1D1A` | `#F2F0EC` |
-| `MUTED` | Secondary text | `#6F6A63` | `#AAA59E` |
-| `FAINT` | Hints, counts | `#A29D95` | `#77736D` |
-| `PRIMARY` | Accent | `#2E66E8` | `#7AA2FF` |
-| `PRIMARY_SOFT` | Icon bubbles, banners | `#E6EEFD` | `#1F2A45` |
-| `SUCCESS_SOFT` | "Ready" pill | `#E3F5EC` | `#16301F` |
-| `WARNING_SOFT` | Warning pill and banner | `#FDF1DC` | `#33270F` |
-| `DANGER_SOFT` | Failed pill, danger button | `#FDE8E8` | `#3A1C1E` |
-| `NEUTRAL_SOFT` | Outline buttons, URL pill, segmented track | `#F0EEE9` | `#2A292F` |
-| `GREEN` / `AMBER` / `RED` | Status dots | `#22A06B` / `#E08A00` / `#E5484D` | same |
+| `CANVAS` | Background of every surface | `#E9EAEA` | `#191919` |
+| `HOVER` | Hover fill, quiet fills | `#DCDDDD` | `#242424` |
+| `BORDER` | Card and table lines | `#C4C5C5` | `#343535` |
+| `BORDER_STRONG` | Inputs, icon boxes, switch off | `#858686` | `#858686` |
+| `TEXT` | Text, selected nav fill, ready status | `#191919` | `#E9EAEA` |
+| `MUTED` | Descriptions | `#585959` | `#9A9B9B` |
+| `FAINT` | Labels, hints, unknown status | `#858686` | `#5F6060` |
+| `PRIMARY` | The one accent: primary action, problems, switch on | `#F52D48` | `#F52D48` |
+| `ON_PRIMARY` | Text on the accent | `#191919` | `#191919` |
 
-Light values must stay unique: `dark_variant` maps each one to its dark value.
+Red means "act here" or "something is wrong". It is never decoration.
 
 ## Type
 
-Figtree for the interface, JetBrains Mono for addresses, times and latency.
+- **BoldPixels** (Yūki Pixels, CC BY-SA 4.0, see `assets/fonts/BoldPixels-LICENSE.txt`) for titles, labels, navigation, buttons, badges and numbers. Always uppercase. Only at 16 or 32 px, the font's own pixel grid, so it stays sharp.
+- **JetBrains Mono** (OFL) at 13 px for descriptions, addresses, model names and inputs.
 
-| Use | Size / line | Weight |
-| --- | --- | --- |
-| Page title | 28 / 34 | Bold |
-| Hero title | 22 / 28 | Bold |
-| Stat value | 28 / 34 | Bold |
-| Section title | 17 / 24 | SemiBold |
-| Body, nav, buttons | 14 | Medium or SemiBold |
-| Descriptions, tile notes | 13 | Regular |
-| Pills | 12 | SemiBold |
+## Shape and space
 
-## Space, size and shape
-
-- Content is centered, at most 1120 wide, with 40 side padding (20 when compact).
-- Page sections are 32 apart; cards in a grid are 16 apart.
-- Radii: cards 18, buttons and nav items 12, provider marks 30% of their size, pills and switches fully round.
-- Heights: buttons 38, nav items 40, chips 34, pills 24, table rows 52.
+- Corners are square everywhere, including gpui-kit inputs (`style_theme`).
+- Cards are a 1 px `BORDER` line on the canvas. Nothing floats.
+- Content is centered, at most 1120 wide. Sections are 32 apart, tiles 16 apart.
+- Heights: buttons 32, nav items 32, chips 28, badges 24, table rows 48.
 
 ## Components
 
-- **Nav item.** Icon and label. Selected: a white pill with a small shadow, semibold text and a blue icon.
-- **Gateway card.** Bottom of the sidebar: status dot, status line, the address (click to copy) and the Run or Stop button. Home hides the button because its hero has it.
-- **Hero.** Home only: a 64 round icon, the gateway state in plain words, the address pill and the Run or Stop button.
-- **Page header.** Title only, no global actions. A provider page adds a back link, a 56 logo, its status pill with one line of detail, and its own actions on the right.
-- **Provider tile.** Connected: 88 tall, a 48 logo, the name with a green dot when ready and one line of detail; a pill only when something is wrong. To add: 72 tall, a 40 logo, the name, "Free API key" and a round plus. Tile width comes from the window width so every row is full.
-- **Stat tile.** A card per number, label above, value below.
-- **Pill.** Soft background, colored dot and text in the same hue.
-- **Button.** Primary is solid blue. Outline is a neutral soft fill. Danger is a red soft fill.
-- **Empty state.** A card with a 52 blue icon bubble, a title and one sentence.
-- **Switch.** 40 × 24, knob 20, blue when on.
-- **Segmented control.** Chips on a round neutral track.
+- **Nav item.** Uppercase pixel label. Selected is an inverted block: `TEXT` fill, `CANVAS` text.
+- **Button.** Primary is a red block with dark text. Outline is a 1 px `TEXT` frame that inverts on hover. Danger is a red frame that fills on hover.
+- **Badge.** Uppercase pixel label in a 1 px frame of its status color. A failing provider gets a solid red block.
+- **Status square.** 8 px: filled `TEXT` when ready, red when failing, an empty frame when not connected.
+- **Provider mark.** The logo drawn in one color (`TEXT`) inside a square frame.
+- **Provider tile.** Connected: 88 tall, mark, uppercase name with status square, one line of detail. To add: 72 tall, mark, name, "Free API key" and a framed plus.
+- **Switch.** 40 × 20 square track, 12 px square knob; red when on.
+- **Stat tile.** A pixel label over a 32 px pixel number, separated by a left line.
+- **Empty state.** A framed icon, an uppercase pixel title, one sentence.

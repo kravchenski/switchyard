@@ -479,7 +479,7 @@ impl Shell {
                         .flex_col()
                         .gap_0p5()
                         .child(div().flex().items_center().gap_2().child(provider_mark(&attempt.provider, 18.)).child(attempt.model.clone()))
-                        .children(attempt.error.clone().map(|error| div().text_size(px(13.)).text_color(col(RED)).child(error.chars().take(300).collect::<String>()))),
+                        .children(attempt.error.clone().map(|error| div().text_size(px(13.)).text_color(col(PRIMARY)).child(error.chars().take(300).collect::<String>()))),
                 )
                 .child(data(attempt.latency_ms.map(|ms| duration_label(ms as i64)).unwrap_or_default()).flex_none())
         });
@@ -562,11 +562,12 @@ impl Render for Shell {
             self.applied_dark = Some(dark);
             set_dark(dark);
             Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, Some(window), cx);
+            style_theme(Theme::global_mut(cx));
         }
         div()
             .size_full()
             .flex()
-            .font_family(assets::FONT_FAMILY)
+            .font_family(assets::MONO_FAMILY)
             .bg(col(CANVAS))
             .text_color(col(TEXT))
             .child(self.render_sidebar(cx))
@@ -609,19 +610,19 @@ impl Render for Shell {
 }
 
 impl Shell {
-    fn health_label(&self) -> (&'static str, u32) {
+    fn health_label(&self) -> (&'static str, usize) {
         match self.health {
-            Health::Online if self.external() => ("API is running outside the app", GREEN),
-            Health::Online => ("API is running", GREEN),
-            Health::Starting => ("API is starting…", AMBER),
+            Health::Online if self.external() => ("API is running outside the app", TEXT),
+            Health::Online => ("API is running", TEXT),
+            Health::Starting => ("API is starting…", PRIMARY),
             Health::Stopped => ("API is stopped", MUTED),
         }
     }
 
     fn render_sidebar(&self, cx: &mut Context<Self>) -> Div {
         let (label, color) = self.health_label();
-        let nav = |id: &'static str, name: IconName, page: Page, selected: bool, cx: &mut Context<Self>| {
-            nav_item(id, name, page.title(), selected).on_click(cx.listener(move |shell, _, _, cx| {
+        let nav = |id: &'static str, page: Page, selected: bool, cx: &mut Context<Self>| {
+            nav_item(id, page.title(), selected).on_click(cx.listener(move |shell, _, _, cx| {
                 shell.page = page;
                 shell.message = None;
                 cx.notify();
@@ -639,11 +640,9 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(col(if self.health == Health::Stopped { MUTED } else { TEXT }))
-                    .child(div().size(px(8.)).flex_none().rounded_full().bg(col(color)))
-                    .child(label),
+                    .child(div().size(px(8.)).flex_none().bg(col(color)))
+                    .child(pixel(label.to_uppercase())),
             )
             .child(
                 div()
@@ -674,7 +673,7 @@ impl Shell {
             .flex_col()
             .px_3()
             .py_4()
-            .bg(col(SIDEBAR))
+            .bg(col(CANVAS))
             .child(
                 div()
                     .flex()
@@ -683,8 +682,8 @@ impl Shell {
                     .h(px(40.))
                     .px_2()
                     .mb_5()
-                    .child(img("logos/switchyard.svg").size(px(28.)).flex_none())
-                    .child(div().flex_1().text_size(px(18.)).font_weight(FontWeight::BOLD).child("Switchyard"))
+                    .child(svg().path("logos/switchyard.svg").size(px(20.)).flex_none().text_color(col(PRIMARY)))
+                    .child(pixel("SWITCHYARD").flex_1())
                     .child(div().text_size(px(12.)).text_color(col(FAINT)).child(update::app_version().map(|version| format!("v{version}")).unwrap_or_else(|| "dev".into()))),
             )
             .child(
@@ -693,9 +692,9 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(nav("nav-home", IconName::House, Page::Home, self.page == Page::Home, cx))
+                    .child(nav("nav-home", Page::Home, self.page == Page::Home, cx))
                     .child(
-                        nav("nav-providers", IconName::LayoutGrid, Page::Providers, self.page == Page::Providers || on_provider_page, cx)
+                        nav("nav-providers", Page::Providers, self.page == Page::Providers || on_provider_page, cx)
                             .when(attention > 0, |this| {
                                 this.child(div().flex_1()).child(
                                     div()
@@ -705,17 +704,14 @@ impl Shell {
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        .rounded_full()
-                                        .bg(col(DANGER_SOFT))
-                                        .text_color(col(RED))
-                                        .text_size(px(12.))
-                                        .font_weight(FontWeight::BOLD)
-                                        .child(attention.to_string()),
+                                        .bg(col(HOVER))
+                                        .text_color(col(PRIMARY))
+                                        .child(pixel(attention.to_string())),
                                 )
                             }),
                     )
-                    .child(nav("nav-requests", IconName::Activity, Page::Requests, self.page == Page::Requests, cx))
-                    .child(nav("nav-settings", IconName::Settings, Page::Settings, self.page == Page::Settings, cx)),
+                    .child(nav("nav-requests", Page::Requests, self.page == Page::Requests, cx))
+                    .child(nav("nav-settings", Page::Settings, self.page == Page::Settings, cx)),
             )
             .child(gateway)
     }
@@ -778,13 +774,10 @@ impl Shell {
                                         .items_center()
                                         .gap_1()
                                         .self_start()
-                                        .text_size(px(14.))
-                                        .font_weight(FontWeight::MEDIUM)
                                         .text_color(col(MUTED))
                                         .cursor_pointer()
                                         .hover(|style| style.text_color(col(TEXT)))
-                                        .child(div().text_size(px(16.)).child(IconName::ArrowLeft))
-                                        .child("Providers")
+                                        .child(pixel("← PROVIDERS"))
                                         .on_click(cx.listener(|shell, _, _, cx| {
                                             shell.page = Page::Providers;
                                             shell.message = None;
@@ -830,15 +823,15 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap_3()
-                .bg(col(PRIMARY_SOFT))
-                .child(img("logos/switchyard.svg").size(px(26.)).flex_none())
+                .bg(col(HOVER))
+                .child(svg().path("logos/switchyard.svg").size(px(24.)).flex_none().text_color(col(PRIMARY)))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(format!("Switchyard {} is available", release.version())))
+                        .child(pixel(format!("SWITCHYARD {} IS AVAILABLE", release.version())))
                         .child(muted(format!("You have {current}. Download the new version from the release page.")).text_size(px(13.))),
                 )
                 .child(button("update-download", "Download", Some(IconName::ExternalLink), Tone::Primary, true).on_click(cx.listener(move |shell, _, _, cx| {
@@ -873,7 +866,7 @@ impl Shell {
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(format!("{} is signed out", self.name_of(&row.id))))
+                        .child(pixel(format!("{} IS SIGNED OUT", self.name_of(&row.id).to_uppercase())))
                         .child(muted("Auto skips it until you sign in again.").text_size(px(13.))),
                 )
                 .child(button(SharedString::from(format!("alert-open-{}", row.id)), "Sign in", Some(IconName::LogIn), Tone::Primary, true).on_click(cx.listener(move |shell, _, _, cx| {
@@ -886,7 +879,7 @@ impl Shell {
                     cx.notify();
                 })))
         });
-        Some(card().p_4().flex().flex_col().gap_3().bg(col(WARNING_SOFT)).children(rows))
+        Some(card().p_4().flex().flex_col().gap_3().bg(col(HOVER)).children(rows))
     }
 
     fn render_message(&self) -> Option<Div> {
@@ -898,10 +891,9 @@ impl Shell {
                 .gap_2()
                 .px_3p5()
                 .py_2()
-                .rounded(px(8.))
                 .text_size(px(13.))
-                .bg(col(if ok { PRIMARY_SOFT } else { DANGER_SOFT }))
-                .text_color(col(if ok { PRIMARY } else { RED }))
+                .bg(col(if ok { HOVER } else { HOVER }))
+                .text_color(col(if ok { TEXT } else { PRIMARY }))
                 .child(div().text_size(px(15.)).child(if ok { IconName::CircleCheck } else { IconName::CircleAlert }))
                 .child(text),
         )
@@ -1101,7 +1093,7 @@ impl Shell {
         };
         let themes = [(ThemeChoice::Light, "Light", IconName::Sun), (ThemeChoice::Dark, "Dark", IconName::Moon), (ThemeChoice::System, "System", IconName::Monitor)];
         let theme_row = segmented().children(themes.into_iter().map(|(choice, label, name)| {
-            chip(SharedString::from(format!("theme-{label}")), self.theme == choice).when(self.theme == choice, |this| this.bg(col(SURFACE))).child(div().text_size(px(14.)).child(name)).child(label).on_click(cx.listener(move |shell, _, _, cx| {
+            chip(SharedString::from(format!("theme-{label}")), self.theme == choice).child(div().text_size(px(14.)).child(name)).child(label.to_uppercase()).on_click(cx.listener(move |shell, _, _, cx| {
                 shell.set_theme(choice);
                 cx.notify();
             }))
@@ -1118,7 +1110,6 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
                     .border_1()
                     .border_color(col(BORDER))
                     .text_size(px(14.))
@@ -1139,7 +1130,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(div().w(px(18.)).text_sm().font_weight(FontWeight::SEMIBOLD).text_color(col(MUTED)).child((index + 1).to_string()))
+                .child(pixel((index + 1).to_string()).w(px(18.)).text_color(col(MUTED)))
                 .child(provider_mark(id, 26.))
                 .child(
                     div()
@@ -1150,7 +1141,7 @@ impl Shell {
                         .items_center()
                         .gap_2()
                         .cursor_pointer()
-                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(self.name_of(id)))
+                        .child(pixel(self.name_of(id).to_uppercase()))
                         .child(div().min_w_0().overflow_hidden().text_size(px(13.)).text_color(col(MUTED)).child(chosen.as_deref().map(|model| model_label(id, model)).unwrap_or_else(|| "Fastest".into())))
                         .child(div().text_size(px(14.)).text_color(col(MUTED)).child(if expanded { IconName::ChevronUp } else { IconName::ChevronDown }))
                         .on_click(cx.listener(move |shell, _, _, cx| {
@@ -1191,7 +1182,7 @@ impl Shell {
                 .items_center()
                 .justify_between()
                 .gap_4()
-                .child(div().flex_1().min_w_0().flex().flex_col().gap_0p5().child(div().text_sm().font_weight(FontWeight::MEDIUM).child(title)).child(muted(description).text_size(px(13.))))
+                .child(div().flex_1().min_w_0().flex().flex_col().gap_0p5().child(pixel(title.to_uppercase())).child(muted(description).text_size(px(13.))))
                 .child(switch(SharedString::from(format!("agent-{name}")), on, !self.busy).when(!self.busy, |this| {
                     this.on_click(cx.listener(move |shell, _, _, cx| {
                         let name = name.clone();
@@ -1229,7 +1220,7 @@ impl Shell {
             .items_center()
             .gap_3()
             .cursor_pointer()
-            .hover(|style| style.bg(col(SUBTLE)))
+            .hover(|style| style.bg(col(HOVER)))
             .child(provider_mark(&row.id, 48.))
             .child(
                 div()
@@ -1243,8 +1234,8 @@ impl Shell {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).truncate().child(self.name_of(&row.id)))
-                            .when(state == Activity::Active, |this| this.child(div().size(px(8.)).flex_none().rounded_full().bg(col(GREEN)))),
+                            .child(pixel(self.name_of(&row.id).to_uppercase()).truncate())
+                            .child(status_square(state)),
                     )
                     .child(div().text_size(px(13.)).text_color(col(MUTED)).truncate().child(note)),
             )
@@ -1318,7 +1309,7 @@ impl Shell {
             .items_center()
             .gap_3()
             .cursor_pointer()
-            .hover(|style| style.bg(col(SUBTLE)))
+            .hover(|style| style.bg(col(HOVER)))
             .child(provider_mark(&row.id, 40.))
             .child(
                 div()
@@ -1326,10 +1317,10 @@ impl Shell {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).truncate().child(self.name_of(&row.id)))
+                    .child(pixel(self.name_of(&row.id).to_uppercase()).truncate())
                     .child(div().text_size(px(13.)).text_color(col(FAINT)).child(if row.kind == "api-key" { "Free API key" } else { "Sign in" })),
             )
-            .child(icon_bubble(IconName::Plus, 28.))
+            .child(icon_box(IconName::Plus, 28.))
             .on_click(cx.listener(move |shell, _, _, cx| {
                 shell.selected_provider = Some(id.clone());
                 shell.page = Page::Provider;
@@ -1350,7 +1341,7 @@ impl Shell {
                 .justify_between()
                 .gap_4()
                 .p_5()
-                .bg(col(WARNING_SOFT))
+                .bg(col(HOVER))
                 .child(
                     div()
                         .flex()
@@ -1454,9 +1445,8 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
-                    .bg(col(if online { SUCCESS_SOFT } else { NEUTRAL_SOFT }))
-                    .text_color(col(if online { GREEN } else { MUTED }))
+                    .bg(col(if online { HOVER } else { HOVER }))
+                    .text_color(col(if online { PRIMARY } else { MUTED }))
                     .text_size(px(28.))
                     .child(IconName::Zap),
             )
@@ -1467,7 +1457,7 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().text_size(px(22.)).line_height(px(28.)).font_weight(FontWeight::BOLD).child(title))
+                    .child(page_title(title))
                     .child(muted(note))
                     .child(
                         div()
@@ -1479,8 +1469,7 @@ impl Shell {
                             .self_start()
                             .h(px(34.))
                             .px_3p5()
-                            .rounded_full()
-                            .bg(col(NEUTRAL_SOFT))
+                            .bg(col(HOVER))
                             .cursor_pointer()
                             .hover(|style| style.bg(col(HOVER)))
                             .child(data(if self.copied { "Copied to clipboard".to_string() } else { address }).text_color(col(TEXT)))
@@ -1502,13 +1491,10 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap_1()
-                .text_size(px(14.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(col(PRIMARY))
+                .text_color(col(MUTED))
                 .cursor_pointer()
-                .hover(|style| style.opacity(0.8))
-                .child(label)
-                .child(div().text_size(px(16.)).child(IconName::ChevronRight))
+                .hover(|style| style.text_color(col(PRIMARY)))
+                .child(pixel(format!("{} →", label.to_uppercase())))
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.page = page;
                     cx.notify();
@@ -1593,7 +1579,7 @@ impl Shell {
             let key = id.clone().unwrap_or_else(|| "all".into());
             chip(SharedString::from(format!("filter-{key}")), active)
                 .children(id.as_deref().map(|provider| provider_mark(provider, 16.)))
-                .child(label)
+                .child(label.to_uppercase())
                 .child(data(count.to_string()).text_size(px(11.)).text_color(col(FAINT)))
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.request_filter = id.clone();
@@ -1638,7 +1624,7 @@ impl Shell {
                                 .when(compact, |this| this.child(provider_mark(&request.provider, 18.)))
                                 .child(request.model.clone()),
                         )
-                        .children(request.error.clone().map(|error| div().text_size(px(13.)).text_color(col(RED)).child(error.chars().take(120).collect::<String>()))),
+                        .children(request.error.clone().map(|error| div().text_size(px(13.)).text_color(col(PRIMARY)).child(error.chars().take(120).collect::<String>()))),
                 )
                 .when(!compact, |this| {
                     this.child(cell(100.).child(data(request.latency_ms.map(|ms| duration_label(ms as i64)).unwrap_or_else(|| "—".into()))))
@@ -1671,7 +1657,7 @@ fn main() {
         if let Err(error) = cx.text_system().add_fonts(assets::fonts()) {
             eprintln!("Failed to load fonts: {error}");
         }
-        Theme::global_mut(cx).font_family = assets::FONT_FAMILY.into();
+        style_theme(Theme::global_mut(cx));
         let bounds = Bounds::centered(None, size(px(1180.), px(760.)), cx);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         cx.spawn(async move |cx| {

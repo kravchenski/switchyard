@@ -33,15 +33,12 @@ const LOGOS: [(&str, &[u8]); 21] = [
     ("logos/sambanova.svg", include_bytes!("../assets/logos/sambanova.svg")),
 ];
 
-pub const FONT_FAMILY: &str = "Figtree";
+pub const PIXEL_FAMILY: &str = "BoldPixels";
 pub const MONO_FAMILY: &str = "JetBrains Mono";
 
 pub fn fonts() -> Vec<Cow<'static, [u8]>> {
     vec![
-        Cow::Borrowed(include_bytes!("../assets/fonts/Figtree-Regular.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/Figtree-Medium.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/Figtree-SemiBold.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/Figtree-Bold.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/BoldPixels.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-SemiBold.ttf")),
     ]
@@ -92,6 +89,6 @@ mod tests {
             assert!(std::str::from_utf8(&bytes).unwrap().contains("width=\"64\""), "{path}");
         }
         assert_eq!(logo_path("unknown"), None);
-        assert_eq!(fonts().len(), 6);
+        assert_eq!(fonts().len(), 3);
     }
 }
