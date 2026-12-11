@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { isFlagshipModel } from '../src/core/models/strength.ts';
+import { isFlagshipModel, modelStrength } from '../src/core/models/strength.ts';
 import { createApiProvider, createNvidiaProvider, FREE_API_PROVIDERS } from '../src/providers/catalog.ts';
 
 function modelsFetch(ids: string[]) {
@@ -53,6 +53,10 @@ const NOT_FLAGSHIPS = [
 describe('flagship models', () => {
   test('accepts the current flagship of each family', () => {
     expect(FLAGSHIPS.filter(model => !isFlagshipModel(model))).toEqual([]);
+  });
+
+  test('counts every flagship as a strong model for the agent chain', () => {
+    expect(FLAGSHIPS.filter(model => modelStrength(model) !== 0)).toEqual([]);
   });
 
   test('rejects small, older and non-chat models', () => {
