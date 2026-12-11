@@ -204,7 +204,7 @@ export const FREE_API_PROVIDERS: ApiProviderDefinition[] = [
     label: 'OpenCode Zen',
     baseUrl: 'https://opencode.ai/zen/v1',
     apiKeyEnv: 'OPENCODE_ZEN_API_KEY',
-    keyUrl: 'https://opencode.ai/console/wrk_01M2ZQ3J6B6SNV9JFPGB2SZFMG/service-accounts/svcacct_01M2ZQ3J6B6SNV9JFPGB2SZFMG_01M2ZQ3J6BRSMNQZM70SF440G4',
+    keyUrl: 'https://opencode.ai/auth',
     namespace: true,
     modelFilter: model => model.endsWith('-free') && isApiChatModel(model),
   },

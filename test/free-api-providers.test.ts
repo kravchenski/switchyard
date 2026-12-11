@@ -70,6 +70,7 @@ describe('free API providers', () => {
     for (const provider of FREE_API_PROVIDERS) {
       expect(provider.apiKeyEnv).toMatch(/^[A-Z0-9_]+_API_KEY$/);
       expect(provider.keyUrl).toStartWith('https://');
+      expect(provider.keyUrl).not.toMatch(/wrk_|svcacct_/);
       expect(provider.namespace).toBeTrue();
     }
   });
