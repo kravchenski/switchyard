@@ -16,11 +16,15 @@ pub const MUTED: usize = 5;
 pub const FAINT: usize = 6;
 pub const PRIMARY: usize = 7;
 pub const ON_PRIMARY: usize = 8;
+pub const TILE: usize = 9;
+pub const DOT_OFF: usize = 10;
+pub const RAIL: usize = 11;
+pub const RAIL_BUSY: usize = 12;
 
-const LIGHT: [u32; 9] = [0xe9eaea, 0xdcdddd, 0xc4c5c5, 0x858686, 0x191919, 0x585959, 0x858686, 0xf52d48, 0x191919];
-const DARK: [u32; 9] = [0x191919, 0x242424, 0x343535, 0x858686, 0xe9eaea, 0x9a9b9b, 0x5f6060, 0xf52d48, 0x191919];
+const LIGHT: [u32; 13] = [0xe9eaea, 0xd3d4d4, 0xc4c5c5, 0x858686, 0x191919, 0x585959, 0x6b6c6c, 0xf52d48, 0x191919, 0xdcdddd, 0xc9caca, 0xb0b1b1, 0x6b6c6c];
+const DARK: [u32; 13] = [0x121212, 0x262626, 0x343535, 0x858686, 0xe9eaea, 0x9a9b9b, 0x858686, 0xf52d48, 0x191919, 0x1c1c1c, 0x2a2a2a, 0x3f4040, 0x6a6b6b];
 
-pub const PIXEL: f32 = 16.;
+pub const PIXEL: f32 = 14.;
 pub const PIXEL_LARGE: f32 = 32.;
 pub const BODY: f32 = 13.;
 
@@ -30,7 +34,7 @@ pub fn set_dark(dark: bool) {
     DARK_MODE.store(dark, Ordering::Relaxed);
 }
 
-fn is_dark() -> bool {
+pub fn is_dark() -> bool {
     DARK_MODE.load(Ordering::Relaxed)
 }
 
@@ -117,7 +121,11 @@ pub fn switch(id: impl Into<SharedString>, on: bool, enabled: bool) -> Stateful<
 }
 
 pub fn card() -> Div {
-    div().border_1().border_color(col(BORDER))
+    div().rounded(px(20.)).bg(col(TILE))
+}
+
+pub fn tile() -> Div {
+    div().rounded(px(28.)).bg(col(TILE)).p(px(24.)).overflow_hidden()
 }
 
 pub fn page_title(title: impl Into<SharedString>) -> Div {
@@ -236,21 +244,6 @@ pub fn stat_tile(title: &'static str, value: impl Into<SharedString>, note: Opti
                 .child(div().font_family(PIXEL_FAMILY).font_weight(FontWeight::BOLD).text_size(px(PIXEL_LARGE)).line_height(px(36.)).child(value.into()))
                 .children(note.map(|(text, color)| pixel(text).text_color(col(color)))),
         )
-}
-
-pub fn nav_item(id: impl Into<ElementId>, text: &'static str, selected: bool) -> Stateful<Div> {
-    div()
-        .id(id.into())
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_2()
-        .h(px(32.))
-        .px_2()
-        .cursor_pointer()
-        .when(selected, |this| this.bg(col(TEXT)).text_color(col(CANVAS)))
-        .when(!selected, |this| this.text_color(col(MUTED)).hover(|style| style.bg(col(HOVER)).text_color(col(TEXT))))
-        .child(pixel(text.to_uppercase()))
 }
 
 pub fn icon_box(name: IconName, size: f32) -> Div {

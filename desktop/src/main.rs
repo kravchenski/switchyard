@@ -1,13 +1,18 @@
 mod accounts;
 mod assets;
 mod gateway;
+mod glyph;
+mod home;
 mod overview;
+mod pixel_logos;
 mod settings;
+mod splash;
 mod status;
 mod ui;
 mod update;
 
-use std::time::Duration;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputState};
@@ -27,6 +32,8 @@ const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const OVERVIEW_EVERY_POLLS: u32 = 10;
 const COMPACT_WIDTH: f32 = 1100.;
 const COPIED_FOR: Duration = Duration::from_secs(2);
+const FRAME: Duration = Duration::from_millis(50);
+const CONTENT_MAX: f32 = 1360.;
 const APP_ID: &str = "freeapi-desktop";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,6 +111,9 @@ struct Shell {
     secret: SecretState,
     message: Option<(bool, String)>,
     copied: bool,
+    seen: HashMap<String, Instant>,
+    splash: Option<Instant>,
+    content_width: f32,
 }
 
 impl Shell {
@@ -132,6 +142,7 @@ impl Shell {
                         Some(Ok(status)) => {
                             shell.status = Some(status);
                             shell.status_error = None;
+                            shell.note_requests();
                         }
                         Some(Err(error)) => shell.status_error = Some(error),
                         None => {
@@ -151,7 +162,21 @@ impl Shell {
             }
         })
         .detach();
-        let (page, selected_provider) = start_view(std::env::var("SWITCHYARD_PAGE").ok().as_deref());
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(FRAME).await;
+            let alive = this.update(cx, |shell, cx| {
+                if shell.animating() {
+                    cx.notify();
+                }
+            });
+            if alive.is_err() {
+                break;
+            }
+        })
+        .detach();
+        let requested_page = std::env::var("SWITCHYARD_PAGE").ok();
+        let splash = matches!(requested_page.as_deref().map(str::trim), None | Some("splash")).then(Instant::now);
+        let (page, selected_provider) = start_view(requested_page.as_deref());
         let mut shell = Self {
             gateway: Gateway::new(config),
             health: Health::Stopped,
@@ -185,6 +210,9 @@ impl Shell {
             secret: SecretState::Ready,
             message: None,
             copied: false,
+            seen: HashMap::new(),
+            splash,
+            content_width: 1100.,
         };
         shell.refresh(cx);
         if let Some(current) = update::app_version() {
@@ -507,9 +535,8 @@ const TILE_GAP: f32 = 16.;
 const TILE_MIN: f32 = 220.;
 
 fn tile_width(viewport: f32, compact: bool) -> f32 {
-    let sidebar = if compact { 212. } else { 244. };
     let padding = if compact { 40. } else { 80. };
-    let content = (viewport - sidebar - padding).clamp(TILE_MIN, 1120.);
+    let content = (viewport - padding).clamp(TILE_MIN, CONTENT_MAX);
     let columns = ((content + TILE_GAP) / (TILE_MIN + TILE_GAP)).floor().max(1.);
     ((content - TILE_GAP * (columns - 1.)) / columns).floor()
 }
@@ -551,8 +578,11 @@ fn last_line(text: &str, fallback: &str) -> String {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.running = self.gateway.is_running();
-        self.compact = window.viewport_size().width < px(COMPACT_WIDTH);
-        self.tile_width = tile_width(f32::from(window.viewport_size().width), self.compact);
+        let viewport = f32::from(window.viewport_size().width);
+        self.compact = viewport < COMPACT_WIDTH;
+        self.tile_width = tile_width(viewport, self.compact);
+        let padding = if self.compact { 20. } else { 40. };
+        self.content_width = (viewport - 2. * padding).clamp(640., CONTENT_MAX);
         let dark = match self.theme {
             ThemeChoice::Light => false,
             ThemeChoice::Dark => true,
@@ -564,172 +594,109 @@ impl Render for Shell {
             Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, Some(window), cx);
             style_theme(Theme::global_mut(cx));
         }
-        div()
-            .size_full()
-            .flex()
-            .font_family(assets::MONO_FAMILY)
-            .bg(col(CANVAS))
-            .text_color(col(TEXT))
-            .child(self.render_sidebar(cx))
+        let root = div().size_full().font_family(assets::MONO_FAMILY).bg(col(CANVAS)).text_color(col(TEXT));
+        if let Some(started) = self.splash {
+            if splash::splash_done(started.elapsed(), !self.overview.is_empty()) {
+                self.splash = None;
+            } else {
+                return root.child(self.render_splash(started.elapsed())).into_any_element();
+            }
+        }
+        root.flex()
+            .flex_col()
+            .child(self.render_topbar(padding, cx))
+            .when(self.page != Page::Home, |this| this.child(self.render_header(cx)))
             .child(
                 div()
+                    .id("content")
                     .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(self.render_header(cx))
+                    .overflow_y_scroll()
+                    .px(px(padding))
+                    .pb(px(40.))
                     .child(
                         div()
-                            .id("content")
-                            .flex_1()
-                            .overflow_y_scroll()
-                            .px(px(if self.compact { 20. } else { 40. }))
-                            .pb(px(48.))
-                            .child(
-                                div()
-                                    .w_full()
-                                    .max_w(px(1120.))
-                                    .mx_auto()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_6()
-                                    .children(self.render_update_banner(cx))
-                                    .children(self.render_sign_in_alerts(cx))
-                                    .children(self.render_message())
-                                    .child(match self.page {
-                                        Page::Home => self.render_home(cx),
-                                        Page::Providers => self.render_providers(cx),
-                                        Page::Settings => self.render_settings(cx),
-                                        Page::Requests => self.render_requests(cx),
-                                        Page::Provider => self.render_provider_settings(window, cx),
-                                    }),
-                            ),
+                            .w(px(self.content_width))
+                            .mx_auto()
+                            .flex()
+                            .flex_col()
+                            .gap_6()
+                            .children(self.render_update_banner(cx))
+                            .children(self.render_sign_in_alerts(cx))
+                            .children(self.render_message())
+                            .child(match self.page {
+                                Page::Home => self.render_home(cx),
+                                Page::Providers => self.render_providers(cx),
+                                Page::Settings => self.render_settings(cx),
+                                Page::Requests => self.render_requests(cx),
+                                Page::Provider => self.render_provider_settings(window, cx),
+                            }),
                     ),
             )
+            .into_any_element()
     }
 }
 
 impl Shell {
-    fn health_label(&self) -> (&'static str, usize) {
-        match self.health {
-            Health::Online if self.external() => ("API is running outside the app", TEXT),
-            Health::Online => ("API is running", TEXT),
-            Health::Starting => ("API is starting…", PRIMARY),
-            Health::Stopped => ("API is stopped", MUTED),
-        }
-    }
-
-    fn render_sidebar(&self, cx: &mut Context<Self>) -> Div {
-        let (label, color) = self.health_label();
-        let nav = |id: &'static str, page: Page, selected: bool, cx: &mut Context<Self>| {
-            nav_item(id, page.title(), selected).on_click(cx.listener(move |shell, _, _, cx| {
-                shell.page = page;
-                shell.message = None;
-                cx.notify();
-            }))
-        };
+    fn render_topbar(&self, padding: f32, cx: &mut Context<Self>) -> Div {
         let attention = self.overview.iter().filter(|row| matches!(activity(row, self.live(&row.id)), Activity::Degraded | Activity::Inactive)).count();
-        let address = self.api_url().trim_start_matches("http://").to_string();
-        let gateway = card()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .p_3()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_color(col(if self.health == Health::Stopped { MUTED } else { TEXT }))
-                    .child(div().size(px(8.)).flex_none().bg(col(color)))
-                    .child(pixel(label.to_uppercase())),
-            )
-            .child(
-                div()
-                    .id("copy-url")
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .pl(px(16.))
-                    .font_family(assets::MONO_FAMILY)
-                    .text_size(px(12.))
-                    .cursor_pointer()
-                    .text_color(col(if self.copied { color } else { MUTED }))
-                    .hover(|style| style.text_color(col(TEXT)))
-                    .child(if self.copied { "Copied".to_string() } else { address })
-                    .child(div().text_size(px(13.)).child(if self.copied { IconName::Check } else { IconName::Copy }))
-                    .on_click(cx.listener(|shell, _, _, cx| {
-                        shell.copy_url(cx);
-                        cx.notify();
-                    })),
-            )
-            .when(self.page != Page::Home, |this| this.child(self.render_gateway_toggle(cx).w_full().mt_2()));
-        let on_provider_page = self.page == Page::Provider;
-        div()
-            .w(px(if self.compact { 212. } else { 244. }))
-            .flex_none()
-            .h_full()
-            .flex()
-            .flex_col()
-            .px_3()
-            .py_4()
-            .bg(col(CANVAS))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2p5()
-                    .h(px(40.))
-                    .px_2()
-                    .mb_5()
-                    .child(svg().path("logos/switchyard.svg").size(px(20.)).flex_none().text_color(col(PRIMARY)))
-                    .child(pixel("SWITCHYARD").flex_1())
-                    .child(div().text_size(px(12.)).text_color(col(FAINT)).child(update::app_version().map(|version| format!("v{version}")).unwrap_or_else(|| "dev".into()))),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(nav("nav-home", Page::Home, self.page == Page::Home, cx))
-                    .child(
-                        nav("nav-providers", Page::Providers, self.page == Page::Providers || on_provider_page, cx)
-                            .when(attention > 0, |this| {
-                                this.child(div().flex_1()).child(
-                                    div()
-                                        .h(px(20.))
-                                        .min_w(px(20.))
-                                        .px_1p5()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .bg(col(HOVER))
-                                        .text_color(col(PRIMARY))
-                                        .child(pixel(attention.to_string())),
-                                )
-                            }),
-                    )
-                    .child(nav("nav-requests", Page::Requests, self.page == Page::Requests, cx))
-                    .child(nav("nav-settings", Page::Settings, self.page == Page::Settings, cx)),
-            )
-            .child(gateway)
-    }
-
-    fn render_gateway_toggle(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let enabled = !self.busy && self.health != Health::Starting;
-        let (label, name, tone) = match self.health {
-            Health::Starting => ("Starting…", IconName::Play, Tone::Outline),
-            Health::Online => ("Stop API", IconName::Square, Tone::Outline),
-            Health::Stopped if self.running => ("Stop API", IconName::Square, Tone::Outline),
-            Health::Stopped => ("Run API", IconName::Play, Tone::Primary),
+        let current = if self.page == Page::Provider { Page::Providers } else { self.page };
+        let tab = |id: &'static str, label: &'static str, page: Page, cx: &mut Context<Self>| {
+            let selected = current == page;
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap_2()
+                .h(px(34.))
+                .px(px(16.))
+                .rounded_full()
+                .text_size(px(14.))
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .when(selected, |this| this.bg(col(TEXT)).text_color(col(CANVAS)))
+                .when(!selected, |this| this.text_color(col(MUTED)).hover(|style| style.text_color(col(TEXT))))
+                .child(label)
+                .when(page == Page::Providers && attention > 0, |this| this.child(div().size(px(7.)).rounded_full().bg(col(PRIMARY))))
+                .on_click(cx.listener(move |shell, _, _, cx| {
+                    shell.page = page;
+                    shell.message = None;
+                    cx.notify();
+                }))
         };
-        button("gateway-toggle", label, Some(name), tone, enabled).when(enabled, |this| {
-            this.on_click(cx.listener(|shell, _, _, cx| {
-                shell.toggle_gateway(cx);
-                cx.notify();
+        let mark: [u32; 3] = [0b101, 0b010, 0b101];
+        let logo = div().flex().flex_col().gap(px(2.)).children(mark.iter().enumerate().map(|(row, bits)| {
+            div().flex().gap(px(2.)).children((0..3).map(move |column| {
+                let lit = bits & (0b100 >> column) != 0;
+                let color = if row == 0 && column == 0 { col(PRIMARY) } else if lit { col(TEXT) } else { col(RAIL) };
+                div().size(px(6.)).rounded_full().bg(color)
             }))
-        })
+        }));
+        div()
+            .flex_none()
+            .px(px(padding))
+            .child(
+                div()
+                    .w(px(self.content_width))
+                    .mx_auto()
+                    .h(px(76.))
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .child(div().flex_1().flex().items_center().gap_3().child(logo).child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("Switchyard")))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .p(px(4.))
+                            .rounded_full()
+                            .bg(col(TILE))
+                            .child(tab("tab-home", "Yard", Page::Home, cx))
+                            .child(tab("tab-providers", "Providers", Page::Providers, cx))
+                            .child(tab("tab-requests", "Requests", Page::Requests, cx))
+                            .child(tab("tab-settings", "Settings", Page::Settings, cx)),
+                    )
+                    .child(div().flex_1().flex().justify_end().text_size(px(13.)).text_color(col(FAINT)).child(update::app_version().map(|version| format!("v{version}")).unwrap_or_else(|| "dev".into()))),
+            )
     }
 
     fn page_title(&self) -> String {
@@ -749,12 +716,11 @@ impl Shell {
             .gap_4()
             .flex_none()
             .px(px(if self.compact { 20. } else { 40. }))
-            .pt_8()
+            .pt_4()
             .pb_6()
             .child(
                 div()
-                    .w_full()
-                    .max_w(px(1120.))
+                    .w(px(self.content_width))
                     .mx_auto()
                     .flex()
                     .items_end()
@@ -1423,130 +1389,6 @@ impl Shell {
             .into_any_element()
     }
 
-    fn render_home(&self, cx: &mut Context<Self>) -> AnyElement {
-        let online = self.health == Health::Online;
-        let (title, note) = match self.health {
-            Health::Online if self.external() => ("Your gateway is running", "It was started outside the app. Point Claude Code, Codex, OpenCode or any OpenAI client at this address."),
-            Health::Online => ("Your gateway is running", "Point Claude Code, Codex, OpenCode or any OpenAI client at this address."),
-            Health::Starting => ("Starting your gateway…", "This takes a few seconds."),
-            Health::Stopped => ("Your gateway is stopped", "Run it, then point Claude Code, Codex, OpenCode or any OpenAI client at this address."),
-        };
-        let address = self.api_url();
-        let hero = card()
-            .p_6()
-            .flex()
-            .items_center()
-            .gap_5()
-            .when(self.compact, |this| this.flex_col().items_start())
-            .child(
-                div()
-                    .size(px(64.))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(col(if online { HOVER } else { HOVER }))
-                    .text_color(col(if online { PRIMARY } else { MUTED }))
-                    .text_size(px(28.))
-                    .child(IconName::Zap),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(page_title(title))
-                    .child(muted(note))
-                    .child(
-                        div()
-                            .id("hero-url")
-                            .mt_2()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .self_start()
-                            .h(px(34.))
-                            .px_3p5()
-                            .bg(col(HOVER))
-                            .cursor_pointer()
-                            .hover(|style| style.bg(col(HOVER)))
-                            .child(data(if self.copied { "Copied to clipboard".to_string() } else { address }).text_color(col(TEXT)))
-                            .child(div().text_size(px(14.)).text_color(col(MUTED)).child(if self.copied { IconName::Check } else { IconName::Copy }))
-                            .on_click(cx.listener(|shell, _, _, cx| {
-                                shell.copy_url(cx);
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(self.render_gateway_toggle(cx));
-        let mut tiles = Vec::new();
-        for row in self.overview.iter().filter(|row| activity(row, self.live(&row.id)) != Activity::NotConnected) {
-            tiles.push(self.provider_tile(row, cx));
-        }
-        let see_all = |id: &'static str, label: &'static str, page: Page, cx: &mut Context<Self>| {
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .gap_1()
-                .text_color(col(MUTED))
-                .cursor_pointer()
-                .hover(|style| style.text_color(col(PRIMARY)))
-                .child(pixel(format!("{} →", label.to_uppercase())))
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    shell.page = page;
-                    cx.notify();
-                }))
-        };
-        let providers = if tiles.is_empty() {
-            empty_state(IconName::Plug, "Connect your first provider", "Add a free API key or your DeepSeek token. It takes a minute.").child(
-                div().mt_3().child(button("home-add-provider", "Add a provider", Some(IconName::Plus), Tone::Primary, true).on_click(cx.listener(|shell, _, _, cx| {
-                    shell.page = Page::Providers;
-                    cx.notify();
-                }))),
-            )
-        } else {
-            div().flex().flex_wrap().gap_4().children(tiles)
-        };
-        let recent: Vec<RequestLog> = self.status.as_ref().map(|status| status.requests.iter().take(5).cloned().collect()).unwrap_or_default();
-        let now = now_ms();
-        let recent_rows = recent.iter().map(|request| {
-            table_row()
-                .gap_3()
-                .child(provider_mark(&request.provider, 28.))
-                .child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().child(request.model.clone())).child(div().text_size(px(13.)).text_color(col(MUTED)).child(self.name_of(&request.provider))))
-                .child(data(request.latency_ms.map(|ms| duration_label(ms as i64)).unwrap_or_else(|| "—".into())))
-                .child(div().w(px(90.)).flex().justify_end().child(data(relative_time(request.created_at, now))))
-                .when(request.status != "success", |this| this.child(labeled_badge(Activity::Inactive, "Failed")))
-        });
-        div()
-            .flex()
-            .flex_col()
-            .gap_8()
-            .child(hero)
-            .children(self.render_secret_banner(cx))
-            .children(self.status.as_ref().map(|status| self.render_request_stats(status)))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(div().flex().items_center().justify_between().child(section_title("Your providers")).child(see_all("home-all-providers", "All providers", Page::Providers, cx)))
-                    .child(providers),
-            )
-            .children((!recent.is_empty()).then(|| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(div().flex().items_center().justify_between().child(section_title("Recent requests")).child(see_all("home-all-requests", "All requests", Page::Requests, cx)))
-                    .child(card().overflow_hidden().children(recent_rows))
-            }))
-            .into_any_element()
-    }
-
     fn render_request_stats(&self, status: &GatewayStatus) -> Div {
         let summary = summarize_requests(&status.requests);
         let online = status.providers.iter().filter(|provider| provider.available).count();
@@ -1684,11 +1526,11 @@ mod tests {
     #[test]
     fn fills_each_row_of_provider_tiles() {
         let width = tile_width(1230., false);
-        let content = 1230. - 244. - 80.;
+        let content = 1230. - 80.;
         let columns = ((content + 16.) / (width + 16.)).round();
         assert!(width >= 220.);
         assert!((columns * width + (columns - 1.) * 16. - content).abs() <= columns);
-        assert_eq!(tile_width(300., true), 220.);
+        assert_eq!(tile_width(240., true), 220.);
     }
 
     #[test]

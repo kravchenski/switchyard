@@ -97,7 +97,7 @@ or the DeepSeek web chat you already use, with the `userToken` from your browser
 bun run account token deepseek
 ```
 
-In the desktop app: **API keys**, or the DeepSeek page in the sidebar. `bun run account` lists every provider, whether it is connected and the command that connects it.
+In the desktop app: **Providers**, or the DeepSeek page from there. `bun run account` lists every provider, whether it is connected and the command that connects it.
 
 **2. Ask for `auto`:**
 
@@ -164,7 +164,7 @@ With `GATEWAY_API_KEY` set, add `--header "Authorization: Bearer <GATEWAY_API_KE
 
 ## Desktop app
 
-A native app (Rust + [GPUI](https://www.gpui.rs)) for everything the CLI does: start and stop the gateway, add API keys, custom providers and the DeepSeek token, pick the DeepSeek model, switch providers in or out of `auto`, and watch requests and model health. Click a request to see how it was routed: which models were skipped and why, each attempt with its error and time, and who answered. When a web chat loses its sign-in, a banner says so and takes you to its sign-in. Click the address in the sidebar to copy the base URL.
+A native app (Rust + [GPUI](https://www.gpui.rs)) for everything the CLI does: start and stop the gateway, add API keys, custom providers and the DeepSeek token, pick the DeepSeek model, switch providers in or out of `auto`, and watch requests and model health. Click a request to see how it was routed: which models were skipped and why, each attempt with its error and time, and who answered. When a web chat loses its sign-in, a banner says so and takes you to its sign-in. Click the address on the gateway tile to copy the base URL.
 
 Every [release](https://github.com/kravchenski/switchyard/releases) has installers for x86_64 and arm64 Linux, macOS and Windows, plus `SHA256SUMS` to check the downloads. They bundle the gateway, so nothing else is needed. The installers are not code-signed yet.
 
@@ -513,7 +513,7 @@ Switchyard stands on these projects:
 | [rtk](https://github.com/rtk-ai/rtk) | compact shell output for agents |
 | [jevgrep](https://github.com/dzhng/jevgrep), [fast-jev-compaction](https://github.com/tamaratran/fast-jev-compaction) | Jev-based code search and context pruning, served by `/v1/systemone` |
 | [Lobe Icons](https://github.com/lobehub/lobe-icons), [Lucide](https://lucide.dev) | provider logos and app icons |
-| [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | app and logo fonts (OFL) |
+| [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans), [Fliege Mono](https://github.com/PavelLaptev/Fliege-mono) | logo and app fonts (OFL) |
 | [release-please](https://github.com/googleapis/release-please) | versions and changelog |
 
 ## Responsible use
