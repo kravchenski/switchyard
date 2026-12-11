@@ -4,7 +4,7 @@ use gpui_kit::assets::{icon_assets, Assets};
 use gpui_kit::{AssetSource, Result, SharedString};
 
 icon_assets!(AppIcons, [
-    Activity, Settings, Sun, Moon, Monitor, Play, Square, RefreshCw, LogIn, KeyRound, ExternalLink, Trash, CircleCheck, CircleAlert, ArrowUp, ArrowDown, Copy, Check, Plus, ChevronDown, ChevronUp,
+    Activity, House, LayoutGrid, Zap, Plug, ArrowLeft, ChevronRight, Settings, Sun, Moon, Monitor, Play, Square, RefreshCw, LogIn, KeyRound, ExternalLink, Trash, CircleCheck, CircleAlert, ArrowUp, ArrowDown, Copy, Check, Plus, ChevronDown, ChevronUp,
 ]);
 
 pub struct AppAssets;
@@ -33,15 +33,15 @@ const LOGOS: [(&str, &[u8]); 21] = [
     ("logos/sambanova.svg", include_bytes!("../assets/logos/sambanova.svg")),
 ];
 
-pub const FONT_FAMILY: &str = "Plus Jakarta Sans";
+pub const FONT_FAMILY: &str = "Figtree";
 pub const MONO_FAMILY: &str = "JetBrains Mono";
 
 pub fn fonts() -> Vec<Cow<'static, [u8]>> {
     vec![
-        Cow::Borrowed(include_bytes!("../assets/fonts/PlusJakartaSans-Regular.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/PlusJakartaSans-Medium.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/PlusJakartaSans-SemiBold.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/PlusJakartaSans-Bold.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Figtree-Regular.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Figtree-Medium.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Figtree-SemiBold.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/Figtree-Bold.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-SemiBold.ttf")),
     ]
