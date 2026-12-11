@@ -21,7 +21,7 @@ use gpui_kit::component::{Root, Theme, ThemeMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use accounts::{provider_id, AccountsCli, SavedAccount, SecretState};
+use accounts::{provider_id, Admin, SavedAccount, SecretState};
 use settings::{AutoSettings, DesktopSettings, ThemeChoice};
 use gateway::{check_health, open_in_browser, stop_external, Gateway, GatewayConfig};
 use overview::{activity, detail, display_name, needs_sign_in, token_location, Activity, ProviderOverview};
@@ -101,7 +101,7 @@ struct Shell {
     status: Option<GatewayStatus>,
     status_error: Option<String>,
     overview: Vec<ProviderOverview>,
-    accounts: AccountsCli,
+    accounts: Admin,
     saved: Vec<SavedAccount>,
     api_key: Entity<InputState>,
     account_id: Entity<InputState>,
@@ -140,7 +140,7 @@ impl Shell {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let config = GatewayConfig::from_env();
         let config_root = config.root.clone();
-        let accounts = AccountsCli::new(config.root.clone(), config.accounts_program.clone(), config.accounts_args.clone()).with_port(config.port);
+        let accounts = Admin::new(config.base_url(), read_api_key(&config.root));
         let base_url = config.base_url();
         let api_key = read_api_key(&config.root);
         cx.spawn(async move |this, cx| {
@@ -308,10 +308,15 @@ impl Shell {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let cli = self.accounts.clone();
         cx.spawn(async move |this, cx| {
-            let (overview, saved, secret, auto) = cx
+            let (snapshot, auto) = cx
                 .background_executor()
-                .spawn(async move { (cli.overview(), cli.list(), cli.secret_state(), cli.auto_settings()) })
+                .spawn(async move { (cli.snapshot(), cli.auto_settings()) })
                 .await;
+            let secret = snapshot.as_ref().map(|snapshot| snapshot.secret).map_err(|_| ());
+            let (overview, saved) = match snapshot {
+                Ok(snapshot) => (Ok(snapshot.overview), Ok(snapshot.accounts)),
+                Err(error) => (Err(error.clone()), Err(error)),
+            };
             let _ = this.update(cx, |shell, cx| {
                 if let Ok(auto) = auto {
                     shell.auto_settings = Some(auto);
@@ -328,9 +333,8 @@ impl Shell {
                 {
                     shell.message = None;
                 }
-                match overview {
-                    Ok(rows) => shell.overview = rows,
-                    Err(error) => shell.message = Some((false, error)),
+                if let Ok(rows) = overview {
+                    shell.overview = rows;
                 }
                 if let Ok(saved) = saved {
                     shell.saved = saved;
@@ -341,11 +345,11 @@ impl Shell {
         .detach();
     }
 
-    fn run_command(&mut self, cx: &mut Context<Self>, command: impl FnOnce(AccountsCli) -> Result<String, String> + Send + 'static) {
+    fn run_command(&mut self, cx: &mut Context<Self>, command: impl FnOnce(Admin) -> Result<String, String> + Send + 'static) {
         self.run_command_then(cx, command, false, None);
     }
 
-    fn run_key_command(&mut self, cx: &mut Context<Self>, command: impl FnOnce(AccountsCli) -> Result<String, String> + Send + 'static) {
+    fn run_key_command(&mut self, cx: &mut Context<Self>, command: impl FnOnce(Admin) -> Result<String, String> + Send + 'static) {
         self.run_command_then(cx, command, true, None);
     }
 
@@ -357,7 +361,7 @@ impl Shell {
         self.run_command_then(cx, |_| Ok(String::new()), false, Some(provider));
     }
 
-    fn run_command_then(&mut self, cx: &mut Context<Self>, command: impl FnOnce(AccountsCli) -> Result<String, String> + Send + 'static, reload_models: bool, check: Option<String>) {
+    fn run_command_then(&mut self, cx: &mut Context<Self>, command: impl FnOnce(Admin) -> Result<String, String> + Send + 'static, reload_models: bool, check: Option<String>) {
         let cli = self.accounts.clone();
         let base_url = self.gateway.config.base_url();
         let gateway_key = read_api_key(&self.gateway.config.root);
@@ -949,10 +953,7 @@ impl Shell {
                             })),
                     )
             }
-            _ => connection.child(muted(match row.fix.as_deref() {
-                Some(fix) => format!("Connect it from a terminal: {fix}"),
-                None => "Connected. Manage its accounts from a terminal.".to_string(),
-            })),
+            _ => connection.child(muted("Connected.")),
         };
 
         let provider = row.id.clone();
@@ -1210,6 +1211,16 @@ impl Shell {
             .child(section("Theme", "Light, dark, or follow the system appearance.").child(theme_row))
             .child(section("Web chat order", "Auto tries the web chats from top to bottom, then the API models. Click a chat to pick the model it uses.").child(div().flex().flex_col().gap_2().children(order_rows).children(order.is_empty().then(|| muted("Loading…")))))
             .child(section("Coding agents", "Applied to requests from Claude Code, Codex, pi, OpenCode and other agents that send tools.").children(agent_rows))
+            .child(section("Connect an agent", "Points the agent at this gateway with every model and the Chrome browser tools.").child(
+                div().flex().flex_wrap().gap_2().children([("pi", "pi"), ("claude", "Claude Code"), ("opencode", "OpenCode"), ("codex", "Codex")].into_iter().map(|(agent, label)| {
+                    button(SharedString::from(format!("connect-{agent}")), label, None, Tone::Outline, !self.busy).when(!self.busy, |this| {
+                        this.on_click(cx.listener(move |shell, _, _, cx| {
+                            shell.run_command(cx, move |admin| admin.connect_agents(&[agent], true));
+                            cx.notify();
+                        }))
+                    })
+                })),
+            ))
             .into_any_element()
     }
 
@@ -1282,24 +1293,33 @@ impl Shell {
                         .gap_1()
                         .child(section_title(if locked_keyring { "Saved keys are locked" } else { "API keys are locked" }))
                         .child(muted(if locked_keyring {
-                            "The current encryption secret cannot open the saved keys. Unlock the system keyring, then check again. If the secret is lost, run bun run account init --reset in the project folder: it backs up the locked keys so you can add them again."
+                            "The current encryption secret cannot open the saved keys. Unlock the system keyring, then check again. Reset keys backs up the locked keys and starts a new vault."
                         } else {
-                            "Create an encryption secret in the system keyring so API keys can be saved. Restart the API afterwards."
+                            "Create an encryption secret in the system keyring so API keys can be saved."
                         })),
                 )
                 .child(if locked_keyring {
-                    button("refresh-secret", if self.busy { "Checking…" } else { "Check again" }, Some(IconName::RefreshCw), Tone::Primary, !self.busy).when(!self.busy, |this| {
-                        this.on_click(cx.listener(|shell, _, _, cx| {
-                            shell.refresh(cx);
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(button("reset-secret", "Reset keys", None, Tone::Danger, !self.busy).when(!self.busy, |this| {
+                            this.on_click(cx.listener(|shell, _, _, cx| {
+                                shell.run_command(cx, |admin| admin.init_secret());
+                                cx.notify();
+                            }))
                         }))
-                    })
+                        .child(button("refresh-secret", if self.busy { "Checking…" } else { "Check again" }, Some(IconName::RefreshCw), Tone::Primary, !self.busy).when(!self.busy, |this| {
+                            this.on_click(cx.listener(|shell, _, _, cx| {
+                                shell.refresh(cx);
+                            }))
+                        }))
                 } else {
-                    button("init-secret", "Create secret", Some(IconName::KeyRound), Tone::Primary, !self.busy).when(!self.busy, |this| {
+                    div().child(button("init-secret", "Create secret", Some(IconName::KeyRound), Tone::Primary, !self.busy).when(!self.busy, |this| {
                         this.on_click(cx.listener(|shell, _, _, cx| {
                             shell.run_command(cx, |cli| cli.init_secret());
                             cx.notify();
                         }))
-                    })
+                    }))
                 }),
         )
     }

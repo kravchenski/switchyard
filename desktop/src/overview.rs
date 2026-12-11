@@ -8,7 +8,6 @@ pub struct ProviderOverview {
     pub kind: String,
     pub state: String,
     pub detail: String,
-    pub fix: Option<String>,
     #[serde(default = "enabled")]
     pub auto: bool,
     pub url: Option<String>,
@@ -43,11 +42,6 @@ impl Activity {
             Activity::NotConnected => "Not connected",
         }
     }
-}
-
-pub fn parse_overview(output: &str) -> Result<Vec<ProviderOverview>, String> {
-    let start = output.find('[').ok_or_else(|| "Unexpected accounts output".to_string())?;
-    serde_json::from_str(&output[start..]).map_err(|error| format!("Unexpected accounts output: {error}"))
 }
 
 pub fn activity(overview: &ProviderOverview, live: Option<&ProviderStatus>) -> Activity {
@@ -115,8 +109,8 @@ pub fn token_location(id: &str) -> &str {
 mod tests {
     use super::*;
 
-    fn row(id: &str, kind: &str, state: &str, fix: Option<&str>) -> ProviderOverview {
-        ProviderOverview { id: id.into(), kind: kind.into(), state: state.into(), detail: "d".into(), fix: fix.map(Into::into), auto: true, url: None, account_label: None, label: None, custom: false }
+    fn row(id: &str, kind: &str, state: &str) -> ProviderOverview {
+        ProviderOverview { id: id.into(), kind: kind.into(), state: state.into(), detail: "d".into(), auto: true, url: None, account_label: None, label: None, custom: false }
     }
 
     fn live(available: bool, reason: Option<&str>) -> ProviderStatus {
@@ -125,47 +119,24 @@ mod tests {
 
     #[test]
     fn asks_to_sign_in_again_only_for_signed_out_chats_in_auto() {
-        let signed_out = row("deepseek", "account", "not-connected", Some("bun run auth:deepseek"));
+        let signed_out = row("deepseek", "account", "not-connected");
         assert!(needs_sign_in(&signed_out, None));
         assert!(!needs_sign_in(&ProviderOverview { auto: false, ..signed_out.clone() }, None));
-        assert!(!needs_sign_in(&row("deepseek", "account", "connected", None), Some(&live(true, None))));
-        assert!(needs_sign_in(&row("deepseek", "account", "connected", None), Some(&live(false, Some("token expired")))));
-        assert!(!needs_sign_in(&row("nvidia", "api-key", "not-connected", None), None));
-    }
-
-    #[test]
-    fn parses_cli_json_after_the_script_banner() {
-        let output = "$ bun run scripts/accounts.ts --json\n[{\"id\":\"nvidia\",\"kind\":\"api-key\",\"state\":\"connected\",\"detail\":\"API key (environment)\",\"auto\":false},{\"id\":\"deepseek\",\"kind\":\"account\",\"state\":\"unknown\",\"detail\":\"d\",\"url\":\"https://chat.deepseek.com/\"}]";
-        let rows = parse_overview(output).unwrap();
-        assert_eq!(rows[0], ProviderOverview {
-            id: "nvidia".into(),
-            kind: "api-key".into(),
-            state: "connected".into(),
-            detail: "API key (environment)".into(),
-            fix: None,
-            auto: false,
-            url: None,
-            account_label: None,
-            label: None,
-            custom: false,
-        });
-        assert!(rows[1].auto);
-        let custom = parse_overview("[{\"id\":\"lab\",\"kind\":\"api-key\",\"state\":\"connected\",\"detail\":\"d\",\"label\":\"My Lab\",\"custom\":true}]").unwrap();
-        assert_eq!((custom[0].label.as_deref(), custom[0].custom), (Some("My Lab"), true));
-        assert_eq!(rows[1].url.as_deref(), Some("https://chat.deepseek.com/"));
-        assert!(parse_overview("no json").is_err());
+        assert!(!needs_sign_in(&row("deepseek", "account", "connected"), Some(&live(true, None))));
+        assert!(needs_sign_in(&row("deepseek", "account", "connected"), Some(&live(false, Some("token expired")))));
+        assert!(!needs_sign_in(&row("nvidia", "api-key", "not-connected"), None));
     }
 
     #[test]
     fn live_gateway_health_overrides_saved_state() {
-        let connected = row("deepseek", "account", "connected", None);
+        let connected = row("deepseek", "account", "connected");
         assert_eq!(activity(&connected, None), Activity::Active);
         assert_eq!(activity(&connected, Some(&live(false, Some("expired")))), Activity::Inactive);
         assert_eq!(detail(&connected, Some(&live(false, Some("expired")))), "expired");
-        assert_eq!(activity(&row("deepseek", "account", "unknown", None), None), Activity::Unknown);
-        assert_eq!(activity(&row("qwen", "account", "degraded", None), None), Activity::Degraded);
-        assert_eq!(activity(&row("nvidia", "api-key", "not-connected", None), None), Activity::NotConnected);
-        assert_eq!(activity(&row("deepseek", "account", "not-connected", None), None), Activity::Inactive);
-        assert_eq!(activity(&row("groq", "api-key", "not-connected", None), Some(&live(false, Some("GROQ_API_KEY is not set")))), Activity::NotConnected);
+        assert_eq!(activity(&row("deepseek", "account", "unknown"), None), Activity::Unknown);
+        assert_eq!(activity(&row("qwen", "account", "degraded"), None), Activity::Degraded);
+        assert_eq!(activity(&row("nvidia", "api-key", "not-connected"), None), Activity::NotConnected);
+        assert_eq!(activity(&row("deepseek", "account", "not-connected"), None), Activity::Inactive);
+        assert_eq!(activity(&row("groq", "api-key", "not-connected"), Some(&live(false, Some("GROQ_API_KEY is not set")))), Activity::NotConnected);
     }
 }

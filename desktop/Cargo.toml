@@ -33,7 +33,7 @@ license-file = "../LICENSE"
 out-dir = "target/packages"
 binaries-dir = "target/release"
 binaries = [{ path = "freeapi-desktop", main = true }]
-external-binaries = ["target/sidecars/freeapi-gateway", "target/sidecars/freeapi-accounts"]
+external-binaries = ["target/sidecars/freeapi-gateway"]
 icons = ["assets/icons/icon-32.png", "assets/icons/icon-128.png", "assets/icons/icon-256.png", "assets/icons/icon-512.png"]
 
 [package.metadata.packager.deb]

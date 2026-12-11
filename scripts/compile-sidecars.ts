@@ -4,7 +4,6 @@ import { join } from 'node:path';
 
 const SIDECARS = [
   { name: 'freeapi-gateway', entry: 'src/unified/server.ts' },
-  { name: 'freeapi-accounts', entry: 'scripts/accounts.ts' },
 ];
 
 export async function compileSidecars(target: string, triple: string, outdir: string) {

@@ -50,23 +50,6 @@ pub struct AutoSettings {
     pub agents: Vec<(String, bool)>,
 }
 
-pub fn parse_auto(output: &str) -> Option<AutoSettings> {
-    let order = output.lines().find_map(|line| line.strip_prefix("web order: "))?.split(',').map(|id| id.trim().to_string()).filter(|id| !id.is_empty()).collect();
-    let models = output
-        .lines()
-        .filter_map(|line| line.strip_prefix("web model "))
-        .filter_map(|rest| rest.split_once(": "))
-        .map(|(chat, model)| (chat.to_string(), model.trim().to_string()))
-        .collect();
-    let agents = output
-        .lines()
-        .filter_map(|line| line.strip_prefix("agents "))
-        .filter_map(|rest| rest.split_once(": "))
-        .map(|(name, value)| (name.to_string(), value.trim() == "on"))
-        .collect();
-    Some(AutoSettings { order, models, agents })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,16 +72,5 @@ mod tests {
         assert_eq!(theme_override(Some("system")), Some(ThemeChoice::System));
         assert_eq!(theme_override(Some("blue")), None);
         assert_eq!(theme_override(None), None);
-    }
-
-    #[test]
-    fn parses_auto_settings_from_the_cli() {
-        let output = "$ bun run scripts/accounts.ts auto\nweb order: deepseek, qwen-chat";
-        assert_eq!(parse_auto(output), Some(AutoSettings { order: vec!["deepseek".into(), "qwen-chat".into()], models: vec![], agents: vec![] }));
-        let with_model = format!("{output}\nweb model qwen-chat: qwen-chat/qwen3.8-max");
-        assert_eq!(parse_auto(&with_model).unwrap().models, vec![("qwen-chat".to_string(), "qwen-chat/qwen3.8-max".to_string())]);
-        let with_agents = format!("{output}\nagents compact: off");
-        assert_eq!(parse_auto(&with_agents).unwrap().agents, vec![("compact".to_string(), false)]);
-        assert_eq!(parse_auto("nothing"), None);
     }
 }
