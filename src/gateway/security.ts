@@ -44,6 +44,11 @@ function isLocalHostname(hostname: string | null) {
     return hostname !== null && (LOCAL_HOSTNAMES.has(hostname) || hostname.endsWith('.localhost'));
 }
 
+export function isLoopbackAddress(address: string | undefined) {
+    const ip = (address ?? '').toLowerCase().replace(/^::ffff:/, '');
+    return ip === '::1' || /^127(\.\d{1,3}){3}$/.test(ip);
+}
+
 /** Parses a comma-separated origin list; "none" turns it off. */
 export function parseOrigins(value: string | undefined): ReadonlySet<string> {
     const origins = (value ?? '').split(',').map(origin => origin.trim().toLowerCase().replace(/\/+$/, '')).filter(Boolean);

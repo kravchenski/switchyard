@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { bearerToken, isForwardableResponseHeader, isLocalRequest, parseOrigins, tokenMatches } from '../src/gateway/security.ts';
+import { bearerToken, isForwardableResponseHeader, isLocalRequest, isLoopbackAddress, parseOrigins, tokenMatches } from '../src/gateway/security.ts';
 
 describe('security boundaries', () => {
     test('protects the gateway with timing-safe bearer checks', () => {
@@ -79,4 +79,11 @@ describe('trusted extension origins', () => {
         expect(request({ host: 'gateway.lan:3260', origin: extension })).toBeFalse();
         expect(isLocalRequest(new Request('http://localhost/', { headers: { origin: extension } }))).toBeFalse();
     });
+});
+
+describe('isLoopbackAddress', () => {
+  test('accepts only addresses on this machine', () => {
+    for (const address of ['127.0.0.1', '127.1.2.3', '::1', '::ffff:127.0.0.1']) expect(isLoopbackAddress(address)).toBe(true);
+    for (const address of ['192.168.1.20', '10.0.0.5', '::ffff:10.0.0.5', '0.0.0.0', '', undefined]) expect(isLoopbackAddress(address)).toBe(false);
+  });
 });

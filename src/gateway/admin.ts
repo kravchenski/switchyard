@@ -40,6 +40,7 @@ export interface AdminDeps {
     autoSettings(change: AutoSettingsChange): AutoSettingsView;
     installAgents(input: Record<string, unknown>): Promise<unknown>;
     changed(): Promise<void>;
+    trusted(c: Context): boolean;
 }
 
 const DEFAULT_ACCOUNT = 'default';
@@ -72,7 +73,7 @@ export function createAdminRoutes(deps: AdminDeps) {
     const app = new Hono();
 
     app.use('*', async (c, next) => {
-        if (!isNativeClient(c.req.raw)) return failure(c, 403, 'Only the desktop app can change accounts and settings');
+        if (!deps.trusted(c) || !isNativeClient(c.req.raw)) return failure(c, 403, 'Only the desktop app can change accounts and settings');
         return next();
     });
 

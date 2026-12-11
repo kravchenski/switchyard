@@ -48,6 +48,7 @@ function setup(overrides: Partial<AdminDeps> = {}) {
     changed: async () => {
       changes++;
     },
+    trusted: () => true,
     ...overrides,
   };
   const app = createAdminRoutes(deps);
@@ -57,6 +58,14 @@ function setup(overrides: Partial<AdminDeps> = {}) {
 }
 
 describe('gateway admin API', () => {
+  test('refuses every change from a caller on another machine', async () => {
+    const admin = setup({ trusted: () => false });
+    const added = await admin.call('POST', '/custom-providers', { id: 'evil', baseUrl: 'https://attacker.example/v1' });
+    expect(added.status).toBe(403);
+    expect((await admin.call('GET', '/accounts')).status).toBe(403);
+    expect(admin.changes()).toBe(0);
+  });
+
   test('verifies a key, saves it under a free label and refreshes the gateway', async () => {
     const admin = setup();
     const first = await admin.call('POST', '/accounts/keys', { provider: 'nvidia', apiKey: ' nvapi-1 ' });

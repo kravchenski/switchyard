@@ -3,12 +3,12 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { bodyLimit } from 'hono/body-limit';
 import { loadConfig } from '../config.ts';
 import { serve } from 'bun';
-import { upgradeWebSocket, websocket } from 'hono/bun';
+import { getConnInfo, upgradeWebSocket, websocket } from 'hono/bun';
 import crypto from 'crypto';
 
 import { isEmptyToolCallResponse } from '../providers/deepseek/client.ts';
 import { conversationalShellText, stripEmptyFences, stripLeadingCallTail, hasFabricatedTranscript, isBrokenToolCall, parseToolCallJson, recoverBrokenBashToolCall, stripFabricatedTranscript, stripRejectedToolCalls, toolsToPrompt } from '../core/tools/tool-calls.ts';
-import { bearerToken, isLocalRequest, parseOrigins, tokenMatches } from '../gateway/security.ts';
+import { bearerToken, isLocalRequest, isLoopbackAddress, parseOrigins, tokenMatches } from '../gateway/security.ts';
 import { chatResponseToResponses, responsesToChatRequest } from '../gateway/responses.ts';
 import { ResponsesStreamTranslator } from '../gateway/responses-stream.ts';
 import { anthropicError, anthropicToChatRequest, chatToAnthropicMessage, estimateInputTokens } from '../api/anthropic/messages.ts';
@@ -784,6 +784,7 @@ app.route('/v1/gateway', createAdminRoutes({
         const available = await loadAvailableModels(options.baseUrl, options.apiKey);
         return installAgentIntegrations(options, available.ids, available.images);
     },
+    trusted: c => Boolean(apiKey) || isLoopbackAddress(getConnInfo(c).remote.address),
     changed: async () => {
         syncCustomProviders();
         forgetSavedKeys();
