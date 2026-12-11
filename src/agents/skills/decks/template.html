@@ -78,20 +78,26 @@ input[type=range]::-moz-range-thumb{width:10px;height:10px;border:0;border-radiu
 .tour .say{font:400 14.5px/1.5 var(--text)}
 .tour strong{display:block;font:600 14.5px/1.4 var(--text)}
 .tour li.on{color:var(--ink)}.tour li.on b{color:var(--accent)}
-.tour .q{font:500 15px/1.4 var(--text);margin:4px 0 10px}
-.tour .opts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
-.tour .opts button{font:500 13px/1 var(--text);padding:8px 12px;border:1px solid var(--line);border-radius:4px}
-.tour .opts button:hover:enabled{background:var(--ink);color:var(--paper)}
-.tour .opts button.right{border-color:var(--accent);background:var(--accent);color:var(--paper)}
-.tour .opts button.wrong{opacity:.45}
-.tour .opts button:disabled{cursor:default}
+.q{font:500 15px/1.4 var(--text);margin:4px 0 10px}
+.opts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.opts button{font:500 13px/1 var(--text);padding:8px 12px;border:1px solid var(--line);border-radius:4px}
+.opts button:hover:enabled{background:var(--ink);color:var(--paper)}
+.opts button.right{border-color:var(--accent);background:var(--accent);color:var(--paper)}
+.opts button.wrong{opacity:.45}
+.opts button:disabled{cursor:default}
 .legend{margin-top:28px}
-.legend h4,.index summary{font:600 12px var(--text);color:var(--muted);padding-bottom:8px;list-style:none;cursor:pointer}
+.legend h4,.quiz h4,.index summary{font:600 12px var(--text);color:var(--muted);padding-bottom:8px;list-style:none;cursor:pointer}
 .legend button{display:grid;grid-template-columns:18px 1fr;gap:6px;align-items:baseline;width:100%;padding:7px 0;border-top:1px solid var(--rule);font:400 14px/1.35 var(--text)}
 .legend button i{width:10px;height:10px;border-radius:50%;box-shadow:inset 0 0 0 1px rgb(0 0 0 / .3)}
 .legend button.on{color:var(--accent)}
 .legend button small{grid-column:2;font-size:13.5px;line-height:1.5;color:var(--ink)}
 .index{margin-top:20px}
+.quiz{margin-top:28px}
+.quiz .count{font:500 12px var(--text);color:var(--muted);margin-top:4px}
+.quiz .note{font:400 14.5px/1.5 var(--text);margin:10px 0}
+.controls>button{font:500 12px var(--text);color:var(--muted);padding:2px 0}
+.controls>button.on{color:var(--ink);font-weight:700}
+.controls>button:disabled{opacity:.4;cursor:default}
 .index div{columns:2;column-gap:20px;padding-top:4px}
 .index button{display:block;width:100%;font:400 12.5px/1.35 var(--text);padding:3px 0;color:var(--muted);break-inside:avoid}
 .index button:hover,.index button.on{color:var(--ink)}
@@ -276,17 +282,22 @@ async function mountPlate(stage, aside, slide) {
   if (all.length > 1) index.innerHTML = `<details><summary>Index of ${all.length} structures</summary><div>${all.map(p => `<button data-part="${esc(p.label)}">${esc(p.label)}</button>`).join('')}</div></details>`;
 
   const svg = stage.querySelector('.leaders'), labelLayer = stage.querySelector('.labels');
-  let selected = null, focus = null, explode = 0, shown = 0;
+  let selected = null, focus = null, explode = 0, shown = 0, isolate = false, quiz = null;
+  const isolateButton = stage.querySelector('[data-isolate]');
   const flyTo = (target, dist) => { focus = { target: target.clone(), pos: target.clone().add(camera.position.clone().sub(controls.target).normalize().multiplyScalar(dist)) }; };
   function select(labels) {
     selected = labels?.length ? new Set(labels) : null;
     for (const part of parts.values()) {
       const on = !selected || selected.has(part.label);
       const opacity = !on ? 0.06 : part.ghost && !selected?.has(part.label) ? 0.2 : part.ghost && selected?.has(part.label) ? 0.55 : 1;
-      part.meshes.forEach(mesh => (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach(m => { m.transparent = opacity < 1; m.opacity = opacity; m.depthWrite = opacity === 1; }));
+      part.meshes.forEach(mesh => {
+        mesh.visible = !(isolate && selected && !on);
+        (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach(m => { m.transparent = opacity < 1; m.opacity = opacity; m.depthWrite = opacity === 1; });
+      });
     }
+    if (isolateButton) isolateButton.disabled = !selected;
     aside.querySelectorAll('[data-part]').forEach(b => {
-      const on = Boolean(selected?.has(b.dataset.part));
+      const on = !quiz?.open && Boolean(selected?.has(b.dataset.part));
       b.classList.toggle('on', on);
       b.querySelector('small')?.remove();
       const info = parts.get(b.dataset.part)?.info;
@@ -294,24 +305,83 @@ async function mountPlate(stage, aside, slide) {
     });
   }
   const matchLabels = patterns => all.filter(p => patterns.some(x => new RegExp(x, 'i').test(p.label) || p.meshes.some(m => new RegExp(x, 'i').test(m.name.replace(/[_.]+/g, ' '))))).map(p => p.label);
-  aside.addEventListener('click', e => { const b = e.target.closest('[data-part]'); if (b) select(selected?.size === 1 && selected.has(b.dataset.part) ? null : [b.dataset.part]); });
+  aside.addEventListener('click', e => { const b = e.target.closest('[data-part]'); if (b && quiz) stopQuiz(); if (b) select(selected?.size === 1 && selected.has(b.dataset.part) ? null : [b.dataset.part]); });
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();
   const pick = e => {
     const r = renderer.domElement.getBoundingClientRect();
     pointer.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
     ray.setFromCamera(pointer, camera);
-    return ray.intersectObject(root, true).find(hit => hit.object.userData.part && (!selected || selected.has(hit.object.userData.part)));
+    const hits = ray.intersectObject(root, true).filter(hit => hit.object.visible && hit.object.userData.part && (!selected || selected.has(hit.object.userData.part)));
+    return hits.find(hit => !parts.get(hit.object.userData.part).ghost) || hits[0];
   };
   let down = null;
   renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
   renderer.domElement.addEventListener('pointerup', e => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
     const hit = pick(e);
+    if (quiz?.open && quiz.mode === 'find') { if (hit) answer(hit.object.userData.part); return; }
+    if (quiz?.open) return;
     select(hit ? [hit.object.userData.part] : null);
   });
   renderer.domElement.addEventListener('dblclick', e => {
     const hit = pick(e);
-    if (hit) { const p = parts.get(hit.object.userData.part); flyTo(p.center, Math.max(1.6, p.box.getSize(new THREE.Vector3()).length() * 2.4)); }
+    if (hit && !quiz?.open) flyToPart(parts.get(hit.object.userData.part));
+  });
+  const flyToPart = p => flyTo(p.center, Math.max(1.6, p.box.getSize(new THREE.Vector3()).length() * 2.4));
+  isolateButton?.addEventListener('click', () => {
+    if (quiz) stopQuiz();
+    isolate = !isolate;
+    isolateButton.classList.toggle('on', isolate);
+    select(selected ? [...selected] : null);
+    if (isolate && selected?.size === 1) flyToPart(parts.get([...selected][0]));
+  });
+
+  const quizBox = aside.querySelector('.quiz');
+  const pool = (keyed.length >= 3 ? keyed : all).filter(p => !p.ghost);
+  const shuffle = list => list.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const intro = '<p class="note">Find a named part on the model, or name the part that lights up.</p><div class="opts"><button data-quiz="find">Find the part</button><button data-quiz="name">Name the part</button></div>';
+  if (quizBox && slide.quiz !== false && pool.length >= 3) quizBox.innerHTML = `<h4>Test yourself</h4><div class="round">${intro}</div>`;
+  const round = () => quizBox.querySelector('.round');
+  function stopQuiz() { quiz = null; round().innerHTML = intro; }
+  function ask() {
+    const q = quiz.items[quiz.n];
+    if (!q) {
+      round().innerHTML = `<p class="note">${quiz.right} of ${quiz.items.length} right.</p><div class="opts"><button data-quiz="${quiz.mode}">Again</button><button data-quiz="${quiz.mode === 'find' ? 'name' : 'find'}">${quiz.mode === 'find' ? 'Name the part' : 'Find the part'}</button></div>`;
+      quiz = null;
+      select(null);
+      return;
+    }
+    quiz.open = true;
+    const count = `<p class="count">${quiz.n + 1} of ${quiz.items.length}</p>`;
+    if (quiz.mode === 'find') {
+      select(null);
+      round().innerHTML = `${count}<p class="q">Click the ${esc(q.label.toLowerCase())}.</p>`;
+    } else {
+      select([q.label]);
+      flyToPart(q);
+      const options = shuffle([q, ...shuffle(pool.filter(p => p !== q)).slice(0, 3)]);
+      round().innerHTML = `${count}<p class="q">What is the highlighted part?</p><div class="opts">${options.map(p => `<button data-answer="${esc(p.label)}">${esc(p.label)}</button>`).join('')}</div>`;
+    }
+  }
+  function answer(label) {
+    const q = quiz.items[quiz.n], ok = label === q.label;
+    quiz.open = false;
+    if (ok) quiz.right += 1;
+    select([q.label]);
+    round().querySelectorAll('[data-answer]').forEach(b => { b.disabled = true; b.classList.toggle('right', b.dataset.answer === q.label); b.classList.toggle('wrong', b.dataset.answer === label && !ok); });
+    const last = quiz.n + 1 === quiz.items.length;
+    round().insertAdjacentHTML('beforeend', `<p class="note">${ok ? `Right, the ${esc(q.label.toLowerCase())}.` : `You picked the ${esc(label.toLowerCase())}. The answer is the ${esc(q.label.toLowerCase())}, now highlighted.`}</p><div class="opts"><button data-next>${last ? 'See the score' : 'Next'}</button></div>`);
+  }
+  quizBox?.addEventListener('click', e => {
+    const start = e.target.closest('[data-quiz]'), pickAnswer = e.target.closest('[data-answer]'), next = e.target.closest('[data-next]');
+    if (start) {
+      if (isolate) isolateButton.click();
+      quiz = { mode: start.dataset.quiz, items: shuffle(pool).slice(0, 5), n: 0, right: 0 };
+      ask();
+      quizBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+    if (pickAnswer && quiz?.open) answer(pickAnswer.dataset.answer);
+    if (next && quiz) { quiz.n += 1; ask(); }
   });
   stage.querySelector('[data-explode]')?.addEventListener('input', e => { explode = e.target.value / 100; });
   let axis = 'x';
@@ -376,7 +446,7 @@ async function mountPlate(stage, aside, slide) {
     controls.update();
     renderer.render(scene, camera);
     const w = stage.clientWidth, h = stage.clientHeight;
-    const named = (selected ? [...selected].map(l => parts.get(l)) : keyed).slice(0, 9);
+    const named = quiz?.open ? [] : (selected ? [...selected].map(l => parts.get(l)) : keyed).slice(0, 9);
     const items = named.map(part => {
       v.copy(part.center).project(camera);
       const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h;
@@ -400,15 +470,15 @@ function plateHtml(slide) {
   const more = slide.page && !topicPage ? `<a class="more" href="${esc(slide.page)}">Open the full plate →</a>` : '';
   return `<div class="body plate"><div class="stage" data-stage>
       <svg class="leaders"></svg><div class="labels"></div>
-      <div class="controls"><label>Explode <input type="range" min="0" max="100" value="0" data-explode></label><label>Section <input type="range" min="0" max="100" value="100" data-section></label><span class="axis">${['x', 'y', 'z'].map((a, i) => `<button data-axis="${a}" class="${i ? '' : 'on'}">${a}</button>`).join('')}</span></div>
+      <div class="controls"><label>Explode <input type="range" min="0" max="100" value="0" data-explode></label><label>Section <input type="range" min="0" max="100" value="100" data-section></label><span class="axis">${['x', 'y', 'z'].map((a, i) => `<button data-axis="${a}" class="${i ? '' : 'on'}">${a}</button>`).join('')}</span><button data-isolate disabled>Isolate</button></div>
       <div class="credit">${esc(model.credit || '')}</div>
     </div>
     <aside class="text">
       <div class="name">${esc(model.name || slide.title)}</div>${model.latin ? `<div class="latin">${esc(model.latin)}</div>` : ''}
       <p class="lead">${cite(slide.title)}</p>
       ${text || model.intro ? `<p class="drop">${cite(text || model.intro)}</p>` : ''}
-      ${tour}<div class="legend"></div><div class="index"></div>${more}
-      <p class="hint">Drag to turn. Click a part to name it, double-click to fly to it.</p>
+      ${tour}<div class="quiz"></div><div class="legend"></div><div class="index"></div>${more}
+      <p class="hint">Drag to turn. Click a part to name it, double-click to fly to it, Isolate to see it alone.</p>
     </aside></div>`;
 }
 
