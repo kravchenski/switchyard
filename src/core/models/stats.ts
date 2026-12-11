@@ -36,6 +36,12 @@ export class ModelStats {
     });
   }
 
+  recordAtLeast(model: string, latencyMs: number) {
+    const previous = this.stats.get(model);
+    if (previous?.latencyMs === undefined || previous.latencyMs >= latencyMs) return;
+    this.update({ ...previous, latencyMs: Math.round(latencyMs), updatedAt: this.now() });
+  }
+
   recordFailure(model: string) {
     const previous = this.stats.get(model);
     this.update({

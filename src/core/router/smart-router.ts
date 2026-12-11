@@ -243,9 +243,11 @@ export class SmartRouter {
   }
 
   private cancel(launch: Launch, attempts: RouteAttempt[]) {
+    const latencyMs = this.now() - launch.startedAt;
     launch.controller.abort();
     launch.settled.then(late => late.ok && late.value.chunks.return(undefined));
-    attempts.push({ model: launch.route.model, provider: launch.route.provider.id, outcome: 'cancelled', latencyMs: this.now() - launch.startedAt });
+    this.registry.stats.recordAtLeast(launch.route.model, latencyMs);
+    attempts.push({ model: launch.route.model, provider: launch.route.provider.id, outcome: 'cancelled', latencyMs });
   }
 
   private async hedged(routes: Route[], build: (route: Route) => ChatRequest, attempts: RouteAttempt[], failures: string[], hedgeAfterMs: number) {
@@ -278,7 +280,7 @@ export class SmartRouter {
       attempts.push(failedAttempt(launch.route, settled.error, this.now() - launch.startedAt));
       this.recordFailure(launch.route, settled.error, true);
       failures.push(`${launch.route.model}: ${errorText(settled.error)}`);
-      if (running.length < MAX_ROUTES_IN_FLIGHT) startNext();
+      startNext();
     }
     return undefined;
   }
