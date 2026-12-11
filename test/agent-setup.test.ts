@@ -17,6 +17,42 @@ import {
 } from '../src/agents/setup.ts';
 
 describe('agent integration setup', () => {
+    test('connects pi to the browser tools, the deck skill and Muse Ember as its default model', async () => {
+        const home = await mkdtemp(join(tmpdir(), 'switchyard-pi-'));
+        const served = ['auto', 'deepseek-default', 'openrouter/meta/muse-ember-1.1:free', 'tokenharbor/muse-ember-1.1:free', 'nvidia/llama-4'];
+        try {
+            const pi = join(home, '.pi', 'agent');
+            await mkdir(pi, { recursive: true });
+            await writeFile(join(pi, 'mcp.json'), JSON.stringify({ settings: { directTools: true }, mcpServers: { other: { command: 'x' } } }));
+            await writeFile(join(pi, 'settings.json'), JSON.stringify({ theme: 'dark', defaultProvider: 'old', defaultModel: 'old' }));
+            await installAgentIntegrations(agentSetupOptions({ agents: ['pi'], home, browserTools: true, apiKey: 'k' }), served);
+            const models = JSON.parse(await readFile(join(pi, 'models.json'), 'utf8'));
+            expect(models.providers.switchyard.models.map((model: { id: string }) => model.id)).toEqual(['auto', 'deepseek-default', 'tokenharbor/muse-ember-1.1:free']);
+            const mcp = JSON.parse(await readFile(join(pi, 'mcp.json'), 'utf8'));
+            expect(mcp.settings).toEqual({ directTools: true });
+            expect(mcp.mcpServers.other).toEqual({ command: 'x' });
+            expect(mcp.mcpServers['switchyard-browser']).toMatchObject({ url: 'http://127.0.0.1:3260/mcp', headers: { Authorization: 'Bearer k' }, exposure: 'direct' });
+            expect(JSON.parse(await readFile(join(pi, 'settings.json'), 'utf8'))).toEqual({ theme: 'dark', defaultProvider: 'switchyard', defaultModel: 'tokenharbor/muse-ember-1.1:free' });
+            const skill = await readFile(join(pi, 'skills', 'switchyard-decks', 'SKILL.md'), 'utf8');
+            expect(skill).toStartWith('---\nname: switchyard-decks\n');
+            expect(skill).toContain('python-pptx');
+        } finally {
+            await rm(home, { recursive: true, force: true });
+        }
+    });
+
+    test('leaves pi without browser tools and keeps its default model when Muse Ember is not served', async () => {
+        const home = await mkdtemp(join(tmpdir(), 'switchyard-pi-'));
+        try {
+            await installAgentIntegrations(agentSetupOptions({ agents: ['pi'], home }), ['auto']);
+            const pi = join(home, '.pi', 'agent');
+            expect(JSON.parse(await readFile(join(pi, 'settings.json'), 'utf8'))).toEqual({ defaultProvider: 'switchyard', defaultModel: 'auto' });
+            await expect(readFile(join(pi, 'mcp.json'), 'utf8')).rejects.toThrow();
+        } finally {
+            await rm(home, { recursive: true, force: true });
+        }
+    });
+
     test('lists auto and the web chats for agents unless --all-models is passed', async () => {
         const served = ['auto', 'vision', 'agent', 'deepseek-default', 'deepseek-reasoner', 'nvidia/llama-4', 'openrouter/qwen3-coder'];
         expect(agentModelIds(served)).toEqual(['auto', 'deepseek-default', 'deepseek-reasoner']);
@@ -24,7 +60,7 @@ describe('agent integration setup', () => {
         expect(agentSetupOptions({}).allModels).toBeFalse();
 
         const home = await mkdtemp(join(tmpdir(), 'freeqwenapi-agents-'));
-        const piModels = async () => JSON.parse(await readFile(integrationPaths(home).pi, 'utf8')).providers.freeai.models.map((model: { id: string }) => model.id);
+        const piModels = async () => JSON.parse(await readFile(integrationPaths(home).pi, 'utf8')).providers.switchyard.models.map((model: { id: string }) => model.id);
         try {
             await installAgentIntegrations(agentSetupOptions({ agents: ['pi'], home: home }), served);
             expect(await piModels()).toEqual(agentModelIds(served));
@@ -156,8 +192,8 @@ describe('agent integration setup', () => {
             const pi = JSON.parse(await readFile(paths.pi, 'utf8'));
             expect(pi.theme).toBe('dark');
             expect(pi.providers.existing).toEqual({});
-            expect(pi.providers.freeai.models.map((model: Record<string, string>) => model.id)).toEqual(models);
-            const piModelInput = (id: string) => pi.providers.freeai.models.find(
+            expect(pi.providers.switchyard.models.map((model: Record<string, string>) => model.id)).toEqual(models);
+            const piModelInput = (id: string) => pi.providers.switchyard.models.find(
                 (model: Record<string, any>) => model.id === id
             ).input;
             expect(piModelInput('deepseek-default')).toEqual(['text']);
@@ -227,7 +263,7 @@ describe('agent integration setup', () => {
             const { ids, images } = await loadAvailableModels(`http://127.0.0.1:${server.port}/v1`);
             expect(ids).toEqual(['auto', 'deepseek-default', 'deepseek-reasoner']);
             await installAgentIntegrations(agentSetupOptions({ agents: ['pi'], home: home }), ids, images);
-            const models = JSON.parse(await readFile(integrationPaths(home).pi, 'utf8')).providers.freeai.models;
+            const models = JSON.parse(await readFile(integrationPaths(home).pi, 'utf8')).providers.switchyard.models;
             expect(Object.fromEntries(models.map((model: { id: string; input: string[] }) => [model.id, model.input]))).toEqual({
                 auto: ['text', 'image'],
                 'deepseek-default': ['text', 'image'],

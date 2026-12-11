@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 import { looksVisionCapable } from '../core/models/vision.ts';
+import DECK_SKILL from './skills/decks.md' with { type: 'text' };
 
 export const AGENT_IDS = [
     'pi',
@@ -45,6 +46,18 @@ const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:4000';
 const DEFAULT_API_KEY = 'dummy-key';
 const DEFAULT_MODEL = 'auto';
 const BROWSER_MCP_SERVER = 'switchyard-browser';
+const PI_PROVIDER = 'switchyard';
+const STUDIO_MODEL = /muse-ember/i;
+const STUDIO_PROVIDERS = ['tokenharbor/', 'openrouter/', 'kilo/'];
+
+export function studioModel(available: string[]) {
+    const candidates = available.filter(id => STUDIO_MODEL.test(id));
+    const rank = (id: string) => {
+        const index = STUDIO_PROVIDERS.findIndex(prefix => id.startsWith(prefix));
+        return index === -1 ? STUDIO_PROVIDERS.length : index;
+    };
+    return candidates.sort((a, b) => rank(a) - rank(b))[0];
+}
 const FALLBACK_MODELS = [
     'auto',
     'deepseek-default',
@@ -141,7 +154,25 @@ export async function installAgentIntegrations(
     const paths = integrationPaths(options.home);
 
     if (options.agents.includes('pi')) {
-        results.push(await updateJsonFile(paths.pi, options, 'pi', current => mergePiConfig(current, options, modelIds, imageModels)));
+        const studio = studioModel(available);
+        const piModels = studio && !modelIds.includes(studio) ? [...modelIds, studio] : modelIds;
+        results.push(await updateJsonFile(paths.pi, options, 'pi', current => mergePiConfig(current, options, piModels, imageModels)));
+        results.push(await updateJsonFile(paths.piSettings, options, 'pi', current => ({ ...current, defaultProvider: PI_PROVIDER, defaultModel: studio ?? DEFAULT_MODEL })));
+        results.push(await writeGeneratedFile(paths.piDeckSkill, DECK_SKILL, options, 'pi'));
+        if (options.browserTools) {
+            results.push(await updateJsonFile(paths.piMcp, options, 'pi', current => ({
+                ...current,
+                mcpServers: {
+                    ...(current.mcpServers || {}),
+                    [BROWSER_MCP_SERVER]: {
+                        url: browserMcpUrl(options),
+                        headers: browserMcpHeaders(options),
+                        exposure: 'direct',
+                        description: "The user's Chrome through the Switchyard extension: tabs, reading pages, clicking, typing and screenshots.",
+                    },
+                },
+            })));
+        }
     }
     if (options.agents.includes('opencode')) {
         results.push(await updateJsonFile(
@@ -239,6 +270,9 @@ export function integrationPaths(home: string) {
         litellm: join(bundle, 'litellm.yaml'),
         opencode: join(home, '.config', 'opencode', 'opencode.json'),
         pi: join(home, '.pi', 'agent', 'models.json'),
+        piDeckSkill: join(home, '.pi', 'agent', 'skills', 'switchyard-decks', 'SKILL.md'),
+        piMcp: join(home, '.pi', 'agent', 'mcp.json'),
+        piSettings: join(home, '.pi', 'agent', 'settings.json'),
         readme: join(bundle, 'README.md')
     };
 }
@@ -289,7 +323,7 @@ function freeModel(id: string, imageModels?: Set<string>) {
 
 function mergePiConfig(current: Record<string, any>, options: AgentSetupOptions, modelIds: string[], imageModels?: Set<string>) {
     const config = { ...current, providers: { ...(current.providers || {}) } };
-    config.providers.freeai = {
+    config.providers[PI_PROVIDER] = {
         baseUrl: options.baseUrl,
         apiKey: options.apiKey,
         authHeader: true,
@@ -306,6 +340,7 @@ function mergePiConfig(current: Record<string, any>, options: AgentSetupOptions,
         models: modelIds.map(id => freeModel(id, imageModels))
     };
     delete config.providers.freedeepseek;
+    delete config.providers.freeai;
     return config;
 }
 
