@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runAccountsCommand, type AccountsCliDeps } from '../src/cli/accounts.ts';
 import { ModelStats } from '../src/core/models/stats.ts';
 import { ProviderError } from '../src/core/providers/errors.ts';
 import type { ChatChunk, Provider } from '../src/core/providers/provider.ts';
@@ -85,21 +84,6 @@ describe('pinned conversations', () => {
 });
 
 describe('accounts CLI auto command', () => {
-  test('shows and changes the web chat order', async () => {
-    const lines: string[] = [];
-    let current = { order: ['qwen-chat', 'deepseek'] };
-    const deps: AccountsCliDeps = {
-      store: { list: () => [], addApiKey: () => { throw new Error('unused'); }, remove: () => false },
-      askHidden: async () => '',
-      log: line => lines.push(line),
-      autoSettings: change => {
-        current = { order: change.order?.split(',') ?? current.order };
-        return current;
-      },
-    };
-    await runAccountsCommand(['auto', '--order', 'deepseek,qwen-chat'], deps);
-    expect(lines).toEqual(['web order: deepseek,qwen-chat']);
-  });
 });
 
 describe('web chat models', () => {
@@ -126,23 +110,5 @@ describe('web chat models', () => {
     expect(() => settings.setWebModel('qwen-chat', 'qwen-chat/qwen3.8-max')).toThrow('Unknown web chat: qwen-chat');
     expect(() => settings.setWebModel('deepseek', ' ')).toThrow('Give a model id');
     expect(new GatewaySettings({ load: () => '["broken"]', save: () => {} }).webModels()).toEqual({});
-  });
-
-  test('the accounts CLI sets a web chat model', async () => {
-    const lines: string[] = [];
-    const seen: unknown[] = [];
-    const deps: AccountsCliDeps = {
-      store: { list: () => [], addApiKey: () => { throw new Error('unused'); }, remove: () => false },
-      askHidden: async () => '',
-      log: line => lines.push(line),
-      autoSettings: change => {
-        seen.push(change.model);
-        return { order: ['qwen-chat'], models: change.model ? { [change.model.chat]: change.model.model } : {} };
-      },
-    };
-    await runAccountsCommand(['auto', '--model', 'qwen-chat=qwen-chat/qwen3.8-max'], deps);
-    expect(seen).toEqual([{ chat: 'qwen-chat', model: 'qwen-chat/qwen3.8-max' }]);
-    expect(lines).toEqual(['web order: qwen-chat', 'web model qwen-chat: qwen-chat/qwen3.8-max']);
-    await expect(runAccountsCommand(['auto', '--model', 'qwen-chat'], deps)).rejects.toThrow('Use --model <chat>=<model>');
   });
 });

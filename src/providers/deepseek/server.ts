@@ -9,7 +9,6 @@ import { DEEPSEEK_MODELS, deepSeekOpenApi } from './openapi.ts';
 import { deepSeekCompletion, isEmptyToolCallResponse, parseDeepSeekEvent } from './client.ts';
 import { conversationalShellText, parseToolCallJson, recoverBrokenBashToolCall, toolsToPrompt } from '../../core/tools/tool-calls.ts';
 import { hasValidDeepSeekAccounts } from './accounts.ts';
-import { runDeepSeekAccountMenu } from './auth.ts';
 
 const port = Number(process.env.DEEPSEEK_PORT || 3265);
 const host = process.env.HOST || '127.0.0.1';
@@ -178,18 +177,9 @@ export function createDeepSeekApp(options: { apiKey?: string; complete?: typeof 
     return app;
 }
 
-function enabled(value: string | undefined) {
-    return ['1', 'true', 'yes', 'on'].includes((value || '').trim().toLowerCase());
-}
-
 async function start() {
-    console.log(`\n=====================================================\n   FREE DEEPSEEK WEB API\n   Browser-backed proxy for https://chat.deepseek.com/\n=====================================================\n`);
-    const skipMenu = enabled(process.env.SKIP_ACCOUNT_MENU) || enabled(process.env.NON_INTERACTIVE);
-    if (skipMenu) {
-        if (!hasValidDeepSeekAccounts() && !process.env.DEEPSEEK_TOKEN) throw new Error('No active DeepSeek accounts.');
-    } else {
-        await runDeepSeekAccountMenu();
-    }
+    console.log(`\n=====================================================\n   FREE DEEPSEEK WEB API\n   Direct proxy for https://chat.deepseek.com/\n=====================================================\n`);
+    if (!hasValidDeepSeekAccounts() && !process.env.DEEPSEEK_TOKEN) throw new Error('No active DeepSeek accounts. Add a token in the desktop app.');
     const app = createDeepSeekApp({ apiKey: process.env.GATEWAY_API_KEY || undefined });
     serve({ fetch: app.fetch, port, hostname: host, idleTimeout: 255 });
     console.log(`DeepSeek web proxy listening on http://${host}:${port}/api`);

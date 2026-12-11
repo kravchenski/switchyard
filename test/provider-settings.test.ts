@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runAccountsCommand, type AccountsCliDeps } from '../src/cli/accounts.ts';
 import type { ChatChunk, Provider } from '../src/core/providers/provider.ts';
 import { ProviderRegistry } from '../src/core/providers/registry.ts';
 import { ProviderSettings, type ProviderSetting } from '../src/core/providers/settings.ts';
@@ -61,21 +60,4 @@ describe('provider settings', () => {
 });
 
 describe('accounts CLI provider command', () => {
-  test('shows and changes the auto setting', async () => {
-    const lines: string[] = [];
-    const values = new Map<string, boolean>();
-    const deps: AccountsCliDeps = {
-      store: { list: () => [], addApiKey: () => { throw new Error('unused'); }, remove: () => false },
-      askHidden: async () => '',
-      log: line => lines.push(line),
-      providerAuto: (id, auto) => {
-        if (auto !== undefined) values.set(id, auto);
-        return values.get(id) ?? true;
-      },
-    };
-    expect(await runAccountsCommand(['provider', 'nvidia'], deps)).toBe(0);
-    expect(await runAccountsCommand(['provider', 'nvidia', '--auto', 'off'], deps)).toBe(0);
-    await expect(runAccountsCommand(['provider', 'nvidia', '--auto', 'maybe'], deps)).rejects.toThrow('--auto on or --auto off');
-    expect(lines).toEqual(['nvidia auto: on', 'nvidia auto: off']);
-  });
 });

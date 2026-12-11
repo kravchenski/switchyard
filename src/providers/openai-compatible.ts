@@ -28,7 +28,6 @@ export interface OpenAICompatibleConfig {
   namespace?: string;
   normalizeModel?: (model: string) => string;
   fallback?: boolean;
-  accountHint?: string;
   acceptListedModels?: boolean;
   modelFilter?: (model: string, entry?: Record<string, unknown>) => boolean;
   optionalKey?: boolean;
@@ -123,11 +122,11 @@ export class OpenAICompatibleProvider implements Provider {
     if (!rejected || rejected < keys.length) return undefined;
     const subject = keys.length === 1 ? 'the API key' : `all ${keys.length} API keys`;
     const target = keys.length === 1 ? 'it' : 'them';
-    return `${this.config.label} rejected ${subject}; replace ${target} on the provider page of the desktop app${this.config.accountHint ? ` ${this.config.accountHint}` : ''}`;
+    return `${this.config.label} rejected ${subject}; replace ${target} on the provider page of the desktop app`;
   }
 
   private missingKey() {
-    return `${this.config.apiKeyEnv} is not set${this.config.accountHint ? `; ${this.config.accountHint}` : ''}`;
+    return `${this.config.apiKeyEnv} is not set; add a key on the provider page of the desktop app`;
   }
 
   supports(model: string) {

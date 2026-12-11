@@ -1,6 +1,6 @@
-import type { AccountStatus } from '../core/accounts/account-pool.ts';
-import type { Credential } from '../core/accounts/credential-store.ts';
-import { parseKeyList } from '../core/accounts/key-pool.ts';
+import type { AccountStatus } from './account-pool.ts';
+import type { Credential } from './credential-store.ts';
+import { parseKeyList } from './key-pool.ts';
 
 type ConnectionState = 'connected' | 'degraded' | 'not-connected' | 'unknown';
 
@@ -9,7 +9,6 @@ export interface ProviderOverview {
   kind: 'account' | 'api-key';
   state: ConnectionState;
   detail: string;
-  fix?: string;
   auto: boolean;
   url?: string;
   accountLabel?: string;
@@ -40,8 +39,8 @@ function plural(count: number, word: string) {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
-function pooled(id: string, ids: string[], extra: string[], states: OverviewInput['accountStates'], fix: string): Row {
-  if (!ids.length && !extra.length) return { id, kind: 'account', state: 'not-connected', detail: 'no accounts', fix };
+function pooled(id: string, ids: string[], extra: string[], states: OverviewInput['accountStates']): Row {
+  if (!ids.length && !extra.length) return { id, kind: 'account', state: 'not-connected', detail: 'no accounts' };
   const byId = new Map(states().filter(state => state.provider === id).map(state => [state.accountId, state.status]));
   const problems = new Map<string, number>();
   for (const accountId of ids) {
@@ -56,7 +55,6 @@ function pooled(id: string, ids: string[], extra: string[], states: OverviewInpu
     kind: 'account',
     state: usable === 0 ? 'not-connected' : issues.length ? 'degraded' : 'connected',
     detail: `${parts.join(' + ')}${issues.length ? ` (${issues.join(', ')})` : ''}`,
-    ...(usable === 0 ? { fix } : {}),
   };
 }
 
@@ -93,7 +91,7 @@ function collectRows(input: OverviewInput): Row[] {
     deepseek = input.deepseekAccounts();
   } catch {}
   const invalid = deepseek.filter(account => account.invalid).length;
-  const deepseekRow = pooled('deepseek', deepseek.filter(account => !account.invalid).map(account => account.id), [], safeStates, 'bun run auth:deepseek');
+  const deepseekRow = pooled('deepseek', deepseek.filter(account => !account.invalid).map(account => account.id), [], safeStates);
   if (invalid) deepseekRow.detail += `; ${invalid} invalid`;
   rows.push(deepseekRow);
 
@@ -112,19 +110,11 @@ function collectRows(input: OverviewInput): Row[] {
     } else if (provider.keyOptional) {
       rows.push({ id: provider.id, kind: 'api-key', state: 'connected', detail: 'Works without a key', ...url });
     } else if (registryError) {
-      rows.push({ id: provider.id, kind: 'api-key', state: 'unknown', detail: `registry locked: ${registryError}`, fix: 'bun run account init', ...url });
+      rows.push({ id: provider.id, kind: 'api-key', state: 'unknown', detail: `registry locked: ${registryError}`, ...url });
     } else {
-      rows.push({ id: provider.id, kind: 'api-key', state: 'not-connected', detail: 'no API key', fix: `bun run account add ${provider.id} --api-key`, ...url });
+      rows.push({ id: provider.id, kind: 'api-key', state: 'not-connected', detail: 'no API key', ...url });
     }
   }
 
   return rows;
-}
-
-const MARKS: Record<ConnectionState, string> = { connected: '✓', degraded: '!', 'not-connected': '○', unknown: '?' };
-
-export function formatOverview(rows: ProviderOverview[]) {
-  const lines = rows.map(row => `  ${MARKS[row.state]} ${row.id.padEnd(10)} ${row.detail}${row.fix ? `\n               → ${row.fix}` : ''}`);
-  const connected = rows.filter(row => row.state === 'connected' || row.state === 'degraded').length;
-  return [`Providers (${connected}/${rows.length} connected)`, '', ...lines, '', 'More: bun run account help'].join('\n');
 }

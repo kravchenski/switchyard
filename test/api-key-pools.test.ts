@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { KeyPool, parseKeyList } from '../src/core/accounts/key-pool.ts';
-import { buildOverview } from '../src/cli/overview.ts';
+import { buildOverview } from '../src/core/accounts/overview.ts';
 import { collectChunks } from '../src/core/streaming/sse.ts';
 import { API_KEY_PROVIDERS, apiKeyProvider, createApiProvider } from '../src/providers/catalog.ts';
 
@@ -105,7 +105,7 @@ describe('providers with several keys', () => {
   test('says the key was rejected instead of rate limited and fails with an auth error', async () => {
     const rejected = createApiProvider(apiKeyProvider('nvidia')!, { env: { NVIDIA_API_KEY: 'dead' }, fetch: upstream({ dead: 403 }).fetchFn });
     await expect(rejected.stream({ model: 'nvidia/model', messages: [] })).rejects.toMatchObject({ kind: 'auth' });
-    expect(rejected.health()).toEqual({ available: false, reason: 'NVIDIA rejected the API key; replace it on the provider page of the desktop app or run: bun run account add nvidia --api-key' });
+    expect(rejected.health()).toEqual({ available: false, reason: 'NVIDIA rejected the API key; replace it on the provider page of the desktop app' });
     await expect(rejected.stream({ model: 'nvidia/model', messages: [] })).rejects.toMatchObject({ kind: 'auth', message: expect.stringContaining('rejected the API key') });
   });
 

@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 
-import { type Keyring, KEYRING_ENTRY, readFileSecret, readSecretFile, secretOpensCredentials, writeSecretFile } from '../core/secrets/accounts-secret.ts';
+import { type Keyring, KEYRING_ENTRY, readFileSecret, readSecretFile, secretOpensCredentials, writeSecretFile } from './accounts-secret.ts';
 
-export { readFileSecret } from '../core/secrets/accounts-secret.ts';
+export { readFileSecret } from './accounts-secret.ts';
 
 export type InitResult = 'created' | 'moved' | 'copied' | 'exists' | 'environment' | 'locked' | 'recovered';
 
@@ -108,13 +108,3 @@ export async function resetAccountsSecret({ secretFile, envFile, keyring, random
   removeEnvSecret(envFile);
   return backup;
 }
-
-export const INIT_MESSAGES: Record<InitResult, string> = {
-  created: 'Created ACCOUNTS_SECRET in the secret file and the system keyring. Back it up with: bun run account secret show. Restart the gateway to use saved accounts.',
-  moved: 'Moved ACCOUNTS_SECRET out of .env into the secret file. Restart the gateway.',
-  copied: 'Copied ACCOUNTS_SECRET into the secret file. Back it up with: bun run account secret show.',
-  exists: 'ACCOUNTS_SECRET is already in the secret file. Back it up with: bun run account secret show.',
-  environment: 'ACCOUNTS_SECRET comes from the environment; it is left there.',
-  recovered: 'Recovered the ACCOUNTS_SECRET that opens the saved keys and synchronized the secret file and system keyring. Restart the gateway.',
-  locked: 'None of the available ACCOUNTS_SECRET values opens the saved keys. Unlock the system keyring or restore the original secret into the secret file. Creating a new secret would leave the saved keys unreadable. If the original secret is lost, run: bun run account init --reset (backs up the encrypted vault; API keys must be added again).',
-};

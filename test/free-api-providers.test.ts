@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runAccountsCommand, type AccountsCliDeps } from '../src/cli/accounts.ts';
-import { buildOverview } from '../src/cli/overview.ts';
+import { buildOverview } from '../src/core/accounts/overview.ts';
 import type { Credential } from '../src/core/accounts/credential-store.ts';
 import { collectChunks } from '../src/core/streaming/sse.ts';
 import { accountEndpoint, API_KEY_PROVIDERS, apiKeyProvider, createApiProvider, defaultAuto, FREE_API_PROVIDERS, verifyProviderKey } from '../src/providers/catalog.ts';
@@ -47,7 +46,7 @@ describe('free API providers', () => {
   test('is unavailable without a key and uses a saved key from the registry', async () => {
     const { fetchFn, calls } = upstream(['llama3.3-70b']);
     const cerebras = createApiProvider(definition('cerebras'), { env: {}, fetch: fetchFn });
-    expect(cerebras.health()).toEqual({ available: false, reason: 'CEREBRAS_API_KEY is not set; or run: bun run account add cerebras --api-key' });
+    expect(cerebras.health()).toEqual({ available: false, reason: 'CEREBRAS_API_KEY is not set; add a key on the provider page of the desktop app' });
     expect(await cerebras.listModels()).toEqual([]);
     const saved = createApiProvider(definition('cerebras'), { env: {}, fetch: fetchFn }, { list: () => [{ method: 'api-key', token: 'saved' }] });
     expect(saved.health()).toEqual({ available: true });
@@ -88,29 +87,7 @@ describe('API key providers in the overview and CLI', () => {
     const byId = Object.fromEntries(rows.map(row => [row.id, row]));
     expect(byId.openrouter).toMatchObject({ state: 'connected', detail: 'API key (saved)', url: 'https://openrouter.ai/keys' });
     expect(byId.groq).toMatchObject({ state: 'connected', detail: 'API key (environment)' });
-    expect(byId.gemini).toMatchObject({ state: 'not-connected', fix: 'bun run account add gemini --api-key' });
-  });
-
-  test('accepts API keys for the new providers', async () => {
-    const saved: Array<{ provider: string; label: string }> = [];
-    const lines: string[] = [];
-    const deps: AccountsCliDeps = {
-      store: {
-        list: () => [],
-        addApiKey: input => {
-          saved.push({ provider: input.provider, label: input.label });
-          return { id: `${input.provider}-1`, provider: input.provider, email: input.label, password: '', method: 'api-key', token: input.apiKey };
-        },
-        remove: () => false,
-      },
-      askHidden: async () => 'key',
-      log: line => lines.push(line),
-      verifyApiKey: async () => 17,
-    };
-    expect(await runAccountsCommand(['add', 'openrouter', '--api-key'], deps)).toBe(0);
-    expect(saved).toEqual([{ provider: 'openrouter', label: 'default' }]);
-    expect(lines[0]).toBe('Key works: 17 models available');
-    await expect(runAccountsCommand(['add', 'unknown-ai', '--api-key'], deps)).rejects.toThrow('Unknown provider: unknown-ai');
+    expect(byId.gemini).toMatchObject({ state: 'not-connected' });
   });
 });
 
@@ -205,30 +182,6 @@ describe('more free providers', () => {
     expect(accountEndpoint(definition('groq'), 'a:b').apiKey).toBe('a:b');
   });
 
-  test('asks for the Account ID when adding a Cloudflare key and shows it in the overview', async () => {
-    const saved: string[] = [];
-    const answers = ['token', 'acc123'];
-    const deps: AccountsCliDeps = {
-      store: {
-        list: () => [],
-        addApiKey: input => {
-          saved.push(input.apiKey);
-          return { id: `${input.provider}-1`, provider: input.provider, email: input.label, password: '', method: 'api-key', token: input.apiKey };
-        },
-        remove: () => false,
-      },
-      askHidden: async () => answers.shift() ?? '',
-      log: () => {},
-      accountLabel: provider => apiKeyProvider(provider)?.account?.label,
-    };
-    await runAccountsCommand(['add', 'cloudflare', '--api-key'], deps);
-    answers.push('acc9:token9');
-    await runAccountsCommand(['add', 'cloudflare', '--api-key'], deps);
-    expect(saved).toEqual(['acc123:token', 'acc9:token9']);
-    const rows = buildOverview({ env: {}, credentials: () => [], deepseekAccounts: () => [], accountStates: () => [], apiKeyProviders: API_KEY_PROVIDERS });
-    expect(rows.find(row => row.id === 'cloudflare')).toMatchObject({ accountLabel: 'Account ID', state: 'not-connected' });
-  });
-
   test('xKiro lists only its free chat models and stays out of auto until enabled', async () => {
     const fetchFn = (async () => Response.json({ data: [
       { id: 'deepseek/deepseek-v4.1-flash:free', access_tier: 'free', modality: 'chat' },
@@ -244,7 +197,7 @@ describe('more free providers', () => {
 
   test('Token Harbor keeps only its free models and needs a Universal Key', async () => {
     const { fetchFn, calls } = upstream(['deepseek-v4-flash:free', 'claude-opus-5.5', 'mimo-v2.5:free', 'text-embedding-3-large:free']);
-    expect(createApiProvider(definition('tokenharbor'), { env: {}, fetch: fetchFn }).health()).toEqual({ available: false, reason: 'TOKENHARBOR_API_KEY is not set; or run: bun run account add tokenharbor --api-key' });
+    expect(createApiProvider(definition('tokenharbor'), { env: {}, fetch: fetchFn }).health()).toEqual({ available: false, reason: 'TOKENHARBOR_API_KEY is not set; add a key on the provider page of the desktop app' });
     const provider = createApiProvider(definition('tokenharbor'), { env: { TOKENHARBOR_API_KEY: 'k' }, fetch: fetchFn });
     expect(await provider.listModels()).toEqual(['tokenharbor/deepseek-v4-flash:free']);
     await collectChunks((await provider.stream({ model: 'tokenharbor/deepseek-v4-flash:free', messages: [] })).chunks);
@@ -254,7 +207,7 @@ describe('more free providers', () => {
 
   test('AIHubMix keeps only the free catalog and stays unavailable without a key', async () => {
     const { fetchFn, calls } = upstream(['coding-glm-5.3-free', 'gpt-6.1-sol', 'xiaomi-mimo-v2.6-pro-free', 'text-embedding-3-free']);
-    expect(createApiProvider(definition('aihubmix'), { env: {}, fetch: fetchFn }).health()).toEqual({ available: false, reason: 'AIHUBMIX_API_KEY is not set; or run: bun run account add aihubmix --api-key' });
+    expect(createApiProvider(definition('aihubmix'), { env: {}, fetch: fetchFn }).health()).toEqual({ available: false, reason: 'AIHUBMIX_API_KEY is not set; add a key on the provider page of the desktop app' });
     const provider = createApiProvider(definition('aihubmix'), { env: { AIHUBMIX_API_KEY: 'k' }, fetch: fetchFn });
     expect(await provider.listModels()).toEqual(['aihubmix/coding-glm-5.3-free', 'aihubmix/xiaomi-mimo-v2.6-pro-free']);
     await collectChunks((await provider.stream({ model: 'aihubmix/coding-glm-5.3-free', messages: [] })).chunks);
@@ -264,7 +217,7 @@ describe('more free providers', () => {
 
   test('AshnaAI serves chat models from its own base path and needs a key', async () => {
     const { fetchFn, calls } = upstream(['gpt-4o-mini', 'glm-5.3-flash', 'bge-m3', 'whisper-1']);
-    expect(createApiProvider(definition('ashna'), { env: {}, fetch: fetchFn }).health()).toEqual({ available: false, reason: 'ASHNA_API_KEY is not set; or run: bun run account add ashna --api-key' });
+    expect(createApiProvider(definition('ashna'), { env: {}, fetch: fetchFn }).health()).toEqual({ available: false, reason: 'ASHNA_API_KEY is not set; add a key on the provider page of the desktop app' });
     const provider = createApiProvider(definition('ashna'), { env: { ASHNA_API_KEY: 'k' }, fetch: fetchFn });
     expect(await provider.listModels()).toEqual(['ashna/glm-5.3-flash']);
     await collectChunks((await provider.stream({ model: 'ashna/gpt-4o-mini', messages: [] })).chunks);
@@ -274,7 +227,7 @@ describe('more free providers', () => {
 
   test('NaraRouter needs a key and stays out of auto until enabled', async () => {
     const { fetchFn, calls } = upstream(['deepseek-v4-flash', 'nara-rerank-v3', 'bge-m3']);
-    expect(createApiProvider(definition('nararouter'), { env: {}, fetch: fetchFn }).health()).toEqual({ available: false, reason: 'NARAROUTER_API_KEY is not set; or run: bun run account add nararouter --api-key' });
+    expect(createApiProvider(definition('nararouter'), { env: {}, fetch: fetchFn }).health()).toEqual({ available: false, reason: 'NARAROUTER_API_KEY is not set; add a key on the provider page of the desktop app' });
     const provider = createApiProvider(definition('nararouter'), { env: { NARAROUTER_API_KEY: 'k' }, fetch: fetchFn });
     expect(await provider.listModels()).toEqual(['nararouter/deepseek-v4-flash']);
     await collectChunks((await provider.stream({ model: 'nararouter/deepseek-v4-flash', messages: [] })).chunks);

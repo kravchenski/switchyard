@@ -8,8 +8,7 @@
 - **`scripts/`**: Automation for auth, setup, and CI checks.
 
 ## Build, Test, and Development Commands
-- `bun run start` / `bun run start:unified`: Launches the unified API server (OpenCode-compatible).
-- `bun run start:full`: Launches all providers and the unified gateway locally.
+- `bun run start` / `bun run start:unified`: Launches the unified API server (OpenCode-compatible); users run it from the desktop app, there is no user CLI.
 - `bun run test`: Runs unit tests in `./test`.
 - `bun run check`: Validates TypeScript builds for all entry points.
 - `bun run dev`: Starts unified API with watch mode.
@@ -17,10 +16,10 @@
 ## OpenCode API
 - **Endpoint**: `http://localhost:3260/v1` (bearer token only when `GATEWAY_API_KEY` is set)
 - **Models**:
-  - `auto` — the DeepSeek web chat, then flagship API models; requests with images use only image-capable models, requests with tools add strong API models with native tool calling; the default for `bun run setup:agents`
+  - `auto` — the DeepSeek web chat, then flagship API models; requests with images use only image-capable models, requests with tools add strong API models with native tool calling; the default model when the desktop app connects an agent
   - `agent`, `vision` — accepted as names for `auto` and routed the same way
-  - the DeepSeek web chat in `auto` uses its fastest model unless one is picked with `bun run account auto --model deepseek=<model>` or on the desktop Settings page
-  - `deepseek-*` — DeepSeek web (default, reasoner, expert, search), signed in with a pasted token: `bun run account token deepseek`
+  - the DeepSeek web chat in `auto` uses its fastest model unless one is picked on the desktop Settings page
+  - `deepseek-*` — DeepSeek web (default, reasoner, expert, search), signed in with a token pasted in the desktop app
   - `moonshotai/*`, `z-ai/*`, `deepseek-ai/*`, `nvidia/*` — NVIDIA API fallback
 - **Configure OpenCode**:
   ```bash

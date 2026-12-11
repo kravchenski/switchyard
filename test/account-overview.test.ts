@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runAccountsCommand, type AccountsCliDeps } from '../src/cli/accounts.ts';
-import { buildOverview, formatOverview, type OverviewInput } from '../src/cli/overview.ts';
+import { buildOverview, type OverviewInput } from '../src/core/accounts/overview.ts';
 import type { Credential } from '../src/core/accounts/credential-store.ts';
 
 function input(overrides: Partial<OverviewInput> = {}): OverviewInput {
@@ -15,11 +14,11 @@ function input(overrides: Partial<OverviewInput> = {}): OverviewInput {
 }
 
 describe('account overview', () => {
-  test('shows every provider as not connected with the command to fix it', () => {
+  test('shows every provider as not connected', () => {
     const rows = buildOverview(input());
-    expect(rows.map(row => [row.id, row.state, row.fix])).toEqual([
-      ['deepseek', 'not-connected', 'bun run auth:deepseek'],
-      ['nvidia', 'not-connected', 'bun run account add nvidia --api-key'],
+    expect(rows.map(row => [row.id, row.state])).toEqual([
+      ['deepseek', 'not-connected'],
+      ['nvidia', 'not-connected'],
     ]);
   });
 
@@ -42,7 +41,7 @@ describe('account overview', () => {
       deepseekAccounts: () => [{ id: 'ds-1' }],
       accountStates: () => [{ provider: 'deepseek', accountId: 'ds-1', status: 'unauthorized' }],
     }));
-    expect(rows[0]).toEqual({ id: 'deepseek', kind: 'account', state: 'not-connected', detail: '1 account (1 signed out)', fix: 'bun run auth:deepseek', auto: true });
+    expect(rows[0]).toEqual({ id: 'deepseek', kind: 'account', state: 'not-connected', detail: '1 account (1 signed out)', auto: true });
   });
 
   test('counts an environment key as connected', () => {
@@ -53,20 +52,8 @@ describe('account overview', () => {
   test('explains a locked registry and survives failing sources', () => {
     const fail = () => { throw new Error('ACCOUNTS_SECRET is not set'); };
     const rows = buildOverview(input({ credentials: fail, deepseekAccounts: fail, accountStates: fail, autoEnabled: fail }));
-    expect(rows[1]).toEqual({ id: 'nvidia', kind: 'api-key', state: 'unknown', detail: 'registry locked: ACCOUNTS_SECRET is not set', fix: 'bun run account init', auto: true });
+    expect(rows[1]).toEqual({ id: 'nvidia', kind: 'api-key', state: 'unknown', detail: 'registry locked: ACCOUNTS_SECRET is not set', auto: true });
     expect(rows.map(row => row.state)).toEqual(['not-connected', 'unknown']);
-  });
-
-  test('formats a readable table with fixes under each row', () => {
-    const text = formatOverview(buildOverview(input({ env: { NVIDIA_API_KEY: 'k' } })));
-    expect(text.split('\n').slice(0, 4)).toEqual([
-      'Providers (1/2 connected)',
-      '',
-      '  ○ deepseek   no accounts',
-      '               → bun run auth:deepseek',
-    ]);
-    expect(text).toContain('  ✓ nvidia     API key (environment)');
-    expect(text).not.toContain('k)');
   });
 });
 
@@ -81,14 +68,4 @@ describe('accounts CLI overview', () => {
     };
     return { deps, lines };
   }
-
-  test('shows the overview without a command and as JSON', async () => {
-    const { deps, lines } = cli();
-    expect(await runAccountsCommand([], deps)).toBe(0);
-    expect(lines[0]).toStartWith('Providers (0/2 connected)');
-    expect(await runAccountsCommand(['--json'], deps)).toBe(0);
-    expect(JSON.parse(lines[1]!)).toHaveLength(2);
-    expect(await runAccountsCommand(['help'], deps)).toBe(0);
-    expect(lines[2]).toStartWith('Usage: bun run account');
-  });
 });

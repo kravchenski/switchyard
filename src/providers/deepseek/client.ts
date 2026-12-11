@@ -61,7 +61,7 @@ export function envAccount(): DeepSeekAccount | null {
 
 function getAccount() {
     const account = getAvailableDeepSeekAccount() || envAccount();
-    if (!account) throw new ProviderError('No active DeepSeek accounts. Add one with bun run auth:deepseek.', 'unavailable');
+    if (!account) throw new ProviderError('No active DeepSeek accounts. Add one on the DeepSeek page of the desktop app.', 'unavailable');
     return account;
 }
 
@@ -95,7 +95,7 @@ async function createSession(account: DeepSeekAccount) {
     const reason = completionRejection(body) ?? 'no chat session id';
     if (INVALID_TOKEN.test(reason)) {
         if (account.id !== 'env') markDeepSeekAccountInvalid(account.id);
-        throw new ProviderError(`DeepSeek rejected the account token (${reason}); sign in again: bun run auth:deepseek`, 'auth', 401);
+        throw new ProviderError(`DeepSeek rejected the account token (${reason}); paste a new token on the DeepSeek page of the desktop app`, 'auth', 401);
     }
     throw new ProviderError(`DeepSeek did not create a chat session: ${reason}`, 'upstream', 502);
 }

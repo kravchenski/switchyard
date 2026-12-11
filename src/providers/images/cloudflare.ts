@@ -17,7 +17,7 @@ export function createCloudflareImages(definition: ApiProviderDefinition, apiKey
     listModels: async () => apiKey() ? CLOUDFLARE_IMAGE_MODELS.map(model => `${PREFIX}${model}`) : [],
     async generate(request: ImageRequest, signal?: AbortSignal): Promise<GeneratedImage> {
       const key = apiKey();
-      if (!key) throw new ProviderError(`${definition.apiKeyEnv} is not set; or run: bun run account add cloudflare --api-key`, 'unavailable');
+      if (!key) throw new ProviderError(`${definition.apiKeyEnv} is not set; add a key on the provider page of the desktop app`, 'unavailable');
       const target = accountEndpoint(definition, key);
       const model = request.model.slice(PREFIX.length);
       const response = await fetchFn(`${target.baseUrl.replace(/\/v1$/, '')}/run/${model}`, {

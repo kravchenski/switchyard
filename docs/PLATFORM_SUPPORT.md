@@ -14,11 +14,8 @@ Use the same commands in Bash, zsh, PowerShell, and Command Prompt:
 
 ```text
 bun install
-bun run start:full
-bun run start:deepseek:full
-bun run start:full -- --check-only
-bun run setup:agents -- --dry-run
-bun run setup:pi
+bun run start
+bun run start:deepseek
 ```
 
 ## Docker

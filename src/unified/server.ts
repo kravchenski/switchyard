@@ -45,7 +45,18 @@ import { API_KEY_PROVIDERS, apiKeyProvider, createApiProvider, createNvidiaProvi
 import { CUSTOM_PROVIDERS_SETTING, customProviderDefinition, readCustomProviders } from '../providers/custom.ts';
 import { openCredentialStore, savedApiKey } from '../core/accounts/credential-store.ts';
 import { parseKeyList } from '../core/accounts/key-pool.ts';
-import { loadAccountsSecret } from '../core/secrets/accounts-secret.ts';
+import { accountsSecretFile, loadAccountsSecret, systemKeyring } from '../core/secrets/accounts-secret.ts';
+import { initAccountsSecret, resetAccountsSecret } from '../core/secrets/init.ts';
+import { CREDENTIALS_FILE } from '../core/accounts/credential-store.ts';
+import { buildOverview } from '../core/accounts/overview.ts';
+import { accountStates } from '../core/status.ts';
+import { addDeepSeekAccount, loadDeepSeekAccounts } from '../providers/deepseek/accounts.ts';
+import { checkDeepSeekToken } from '../providers/deepseek/auth.ts';
+import { apiKeyProviders, verifyProviderKey } from '../providers/catalog.ts';
+import { validateCustomProvider, type CustomProvider } from '../providers/custom.ts';
+import { AGENT_OPTIONS, type AgentOption } from '../core/settings/gateway-settings.ts';
+import { agentSetupOptions, installAgentIntegrations, loadAvailableModels } from '../agents/setup.ts';
+import { createAdminRoutes, type SecretState } from '../gateway/admin.ts';
 import { createDeepSeekProvider } from '../providers/deepseek/provider.ts';
 import { BrowserHub, type BridgeSocket } from '../browser-bridge/hub.ts';
 import { handleMcpPost } from '../browser-bridge/mcp.ts';
@@ -689,6 +700,96 @@ app.get(BROWSER_BRIDGE_PATH, upgradeWebSocket(() => {
 
 app.get('/v1/gateway/browser', c => c.json(browserHub.status()));
 
+let secretState: SecretState = 'missing';
+
+async function openAccountsSecret() {
+    const options = { secretFile: accountsSecretFile(), envFile: '.env', env: {}, keyring: systemKeyring, credentialsFile: CREDENTIALS_FILE };
+    secretState = await loadAccountsSecret();
+    if (secretState === 'missing') {
+        await initAccountsSecret(options);
+        secretState = await loadAccountsSecret();
+    }
+}
+
+function customProviders() {
+    return readCustomProviders(loadGatewaySetting(db(), CUSTOM_PROVIDERS_SETTING));
+}
+
+function saveCustomProviders(providers: CustomProvider[]) {
+    saveGatewaySetting(db(), CUSTOM_PROVIDERS_SETTING, JSON.stringify(providers));
+}
+
+app.route('/v1/gateway', createAdminRoutes({
+    store: credentialStore,
+    isApiKeyProvider: provider => Boolean(apiKeyProvider(provider)),
+    accountLabel: provider => apiKeyProvider(provider)?.account?.label,
+    verifyApiKey: (provider, apiKey) => verifyProviderKey(apiKeyProvider(provider)!, apiKey),
+    addDeepSeekToken: async token => {
+        const rejected = await checkDeepSeekToken(token);
+        if (rejected) throw new Error(`DeepSeek did not accept this token: ${rejected}`);
+        const id = loadDeepSeekAccounts().find(account => account.token === token)?.id ?? `deepseek_${Date.now()}`;
+        addDeepSeekAccount({ id, token, cookies: [], invalid: false, resetAt: null });
+        return id;
+    },
+    overview: () => buildOverview({
+        env: process.env,
+        credentials: () => credentialStore.list(),
+        deepseekAccounts: loadDeepSeekAccounts,
+        accountStates: () => accountStates(db()),
+        apiKeyProviders: apiKeyProviders(),
+        autoEnabled: provider => providerSettings.autoEnabled(provider),
+    }),
+    secret: {
+        state: () => secretState,
+        reset: async () => {
+            await resetAccountsSecret({ secretFile: accountsSecretFile(), envFile: '.env', env: {}, keyring: systemKeyring, credentialsFile: CREDENTIALS_FILE });
+            secretState = await loadAccountsSecret();
+            return secretState;
+        },
+    },
+    providerAuto: (provider, on) => {
+        if (provider !== 'deepseek' && !apiKeyProvider(provider)) throw new Error(`Unknown provider: ${provider}`);
+        return providerSettings.setAuto(provider, on).auto;
+    },
+    customProviders: {
+        list: customProviders,
+        add: input => {
+            const reserved = new Set(['deepseek', 'auto', 'vision', 'agent']);
+            const added = validateCustomProvider(input, id => reserved.has(id) || Boolean(apiKeyProvider(id)));
+            saveCustomProviders([...customProviders(), added]);
+            return added;
+        },
+        remove: id => {
+            const providers = customProviders();
+            if (!providers.some(provider => provider.id === id)) return false;
+            for (const entry of credentialStore.list().filter(entry => entry.provider === id)) credentialStore.remove(entry.id);
+            saveCustomProviders(providers.filter(provider => provider.id !== id));
+            return true;
+        },
+    },
+    autoSettings: change => {
+        if (change.order) gatewaySettings.setWebOrder(change.order.join(','));
+        if (change.model) gatewaySettings.setWebModel(change.model.chat, change.model.model);
+        for (const [name, on] of Object.entries(change.agents ?? {})) gatewaySettings.setAgentOption(name, on ? 'on' : 'off');
+        return {
+            order: gatewaySettings.webOrder(),
+            models: gatewaySettings.webModels(),
+            agents: Object.fromEntries(Object.keys(AGENT_OPTIONS).map(name => [name, gatewaySettings.agentOption(name as AgentOption)])),
+        };
+    },
+    installAgents: async input => {
+        const agents = Array.isArray(input.agents) ? input.agents.filter((agent): agent is string => typeof agent === 'string') : undefined;
+        const options = agentSetupOptions({ agents, browserTools: input.browserTools === true, apiKey: apiKey || undefined, baseUrl: `http://127.0.0.1:${config.UNIFIED_PORT}/v1` });
+        const available = await loadAvailableModels(options.baseUrl, options.apiKey);
+        return installAgentIntegrations(options, available.ids, available.images);
+    },
+    changed: async () => {
+        syncCustomProviders();
+        forgetSavedKeys();
+        await refreshModelLists();
+    },
+}));
+
 app.post('/mcp', async (c) => {
     let body: unknown;
     try {
@@ -1110,7 +1211,7 @@ app.post('/v1/responses', handleResponses);
 app.post('/api/v1/responses', handleResponses);
 
 export async function startUnifiedServer() {
-    await loadAccountsSecret();
+    await openAccountsSecret();
     loadModelStatistics();
     syncCustomProviders();
     await refreshModelLists();
@@ -1132,7 +1233,7 @@ export async function startUnifiedServer() {
   Models:   ${modelCount} total (fetched from upstream APIs)
 
   Providers: deepseek (web chat); ${API_KEY_PROVIDERS.map(provider => provider.id).join(' ')} (API keys, fallback)
-  API providers need a key in .env or: bun run account add <provider> --api-key
+  API providers need a key in .env or in the desktop app
 
   ${apiKey ? 'API key required (GATEWAY_API_KEY).' : 'No API key required. Set GATEWAY_API_KEY to protect the API.'} Configure OpenCode:
     OPENCODE_API_URL=http://${host === '0.0.0.0' ? 'localhost' : host}:${port}

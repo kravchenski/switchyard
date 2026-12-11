@@ -30,7 +30,6 @@ export type AgentSetupOptions = {
     baseUrl: string;
     bridgeUrl: string;
     dryRun: boolean;
-    help: boolean;
     home: string;
 };
 
@@ -75,47 +74,20 @@ const AGENT_ALIASES: Record<string, AgentId> = {
     cursor: 'generic'
 };
 
-export function parseAgentSetupArgs(
-    args: string[],
-    environment: NodeJS.ProcessEnv = process.env
-): AgentSetupOptions {
-    const options: AgentSetupOptions = {
-        agents: [...AGENT_IDS],
-        allModels: false,
-        allowCommands: false,
-        apiKey: environment.FREEAI_API_KEY || DEFAULT_API_KEY,
-        browserTools: false,
-        baseUrl: environment.FREEAI_URL || DEFAULT_BASE_URL,
-        bridgeUrl: environment.FREEAI_BRIDGE_URL || DEFAULT_BRIDGE_URL,
-        dryRun: false,
-        help: false,
-        home: environment.HOME || environment.USERPROFILE || homedir()
+export type AgentSetupInput = Partial<Omit<AgentSetupOptions, 'agents'>> & { agents?: readonly string[] };
+
+export function agentSetupOptions(input: AgentSetupInput = {}, environment: NodeJS.ProcessEnv = process.env): AgentSetupOptions {
+    return {
+        agents: input.agents ? parseAgentList(input.agents.join(',')) : [...AGENT_IDS],
+        allModels: input.allModels ?? false,
+        allowCommands: input.allowCommands ?? false,
+        apiKey: input.apiKey ?? (environment.FREEAI_API_KEY || DEFAULT_API_KEY),
+        browserTools: input.browserTools ?? false,
+        baseUrl: trimTrailingSlash(input.baseUrl ?? (environment.FREEAI_URL || DEFAULT_BASE_URL)),
+        bridgeUrl: trimTrailingSlash(input.bridgeUrl ?? (environment.FREEAI_BRIDGE_URL || DEFAULT_BRIDGE_URL)),
+        dryRun: input.dryRun ?? false,
+        home: input.home ?? (environment.HOME || environment.USERPROFILE || homedir()),
     };
-
-    for (let index = 0; index < args.length; index++) {
-        const argument = args[index];
-        if (argument === '--all') options.agents = [...AGENT_IDS];
-        else if (argument === '--dry-run') options.dryRun = true;
-        else if (argument === '--allow-commands') options.allowCommands = true;
-        else if (argument === '--browser-tools') options.browserTools = true;
-        else if (argument === '--all-models') options.allModels = true;
-        else if (argument === '--help' || argument === '-h') options.help = true;
-        else if (argument === '--agent') options.agents = parseAgentList(requireValue(args, ++index, argument));
-        else if (argument.startsWith('--agent=')) options.agents = parseAgentList(argument.slice('--agent='.length));
-        else if (argument === '--base-url') options.baseUrl = requireValue(args, ++index, argument);
-        else if (argument.startsWith('--base-url=')) options.baseUrl = argument.slice('--base-url='.length);
-        else if (argument === '--bridge-url') options.bridgeUrl = requireValue(args, ++index, argument);
-        else if (argument.startsWith('--bridge-url=')) options.bridgeUrl = argument.slice('--bridge-url='.length);
-        else if (argument === '--api-key') options.apiKey = requireValue(args, ++index, argument);
-        else if (argument.startsWith('--api-key=')) options.apiKey = argument.slice('--api-key='.length);
-        else if (argument === '--home') options.home = requireValue(args, ++index, argument);
-        else if (argument.startsWith('--home=')) options.home = argument.slice('--home='.length);
-        else throw new Error(`Unknown option: ${argument}`);
-    }
-
-    options.baseUrl = trimTrailingSlash(options.baseUrl);
-    options.bridgeUrl = trimTrailingSlash(options.bridgeUrl);
-    return options;
 }
 
 export type AvailableModels = { ids: string[]; images?: Set<string> };
@@ -271,36 +243,6 @@ export function integrationPaths(home: string) {
     };
 }
 
-export function agentSetupHelp() {
-    return `Configure FreeQwenApi for popular AI agents.
-
-Usage:
-  bun run setup:agents
-  bun run setup:agents -- --agent pi,opencode,hermes
-  bun run setup:agents -- --dry-run
-
-Options:
-  --all                 Configure every supported integration (default)
-  --agent <ids>         Comma-separated: ${AGENT_IDS.join(',')}
-                        Common aliases such as claude-code, pi-agent, roo-code,
-                        open-webui, cursor, and codex-cli are accepted
-  --base-url <url>      OpenAI Chat Completions endpoint
-  --bridge-url <url>    Optional LiteLLM endpoint (Claude Code and Codex connect directly)
-  --api-key <key>       Local proxy or LiteLLM key
-  --home <path>         Override the target home directory
-  --browser-tools       Add the Switchyard extension's browser tools (MCP at
-                        <gateway>/mcp) to Claude Code, OpenCode and Codex
-  --all-models          List every model the gateway serves; by default agents
-                        get auto, the web chats and their models, and auto
-                        still reaches the API models as fallback
-  --allow-commands      Let OpenCode run shell commands and fetch URLs without
-                        asking (by default they need your approval, because web
-                        chat answers can carry instructions from files and pages)
-  --dry-run             Show planned writes without changing files
-  --help                Show this help
-`;
-}
-
 function parseAgentList(value: string): AgentId[] {
     const requested = value.split(',').map(item => item.trim().toLowerCase()).filter(Boolean);
     if (requested.includes('all')) return [...AGENT_IDS];
@@ -310,12 +252,6 @@ function parseAgentList(value: string): AgentId[] {
     }
     if (agents.length === 0) throw new Error('At least one agent is required');
     return agents as AgentId[];
-}
-
-function requireValue(args: string[], index: number, option: string) {
-    const value = args[index];
-    if (!value || value.startsWith('--')) throw new Error(`Missing value for ${option}`);
-    return value;
 }
 
 function trimTrailingSlash(value: string) {

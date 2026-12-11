@@ -34,7 +34,7 @@ describe('DeepSeek images', () => {
     globalThis.fetch = (async () => Response.json({ code: 40003, msg: 'Authorization Failed (invalid token)', data: null })) as unknown as typeof fetch;
     try {
       await expect(deepSeekCompletion({ messages: [{ role: 'user', content: 'hi' }], conversationId: `expired-${Date.now()}`, account: { id: 'env', token: 'expired', cookies: [] } }))
-        .rejects.toMatchObject({ kind: 'auth', message: expect.stringContaining('bun run auth:deepseek') });
+        .rejects.toMatchObject({ kind: 'auth', message: expect.stringContaining('desktop app') });
     } finally {
       globalThis.fetch = realFetch;
     }

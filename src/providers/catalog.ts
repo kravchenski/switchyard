@@ -366,7 +366,6 @@ export function createApiProvider(definition: ApiProviderDefinition, overrides: 
     upstreamModels: true,
     fallback: true,
     nativeTools: true,
-    accountHint: `or run: bun run account add ${definition.id} --api-key`,
     ...(definition.namespace ? { namespace: definition.id } : {}),
     ...(definition.normalizeModel ? { normalizeModel: definition.normalizeModel } : {}),
     ...(definition.keyOptional ? { optionalKey: true } : {}),

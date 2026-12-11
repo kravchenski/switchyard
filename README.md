@@ -85,19 +85,7 @@ Mounts `.env`, `session/`, `data/` and `logs/`. Connect accounts on the host fir
 
 ### Your first answer in three steps
 
-**1. Connect at least one provider.** The fastest free one to start with is a key:
-
-```bash
-bun run account add nvidia --api-key        # or groq, gemini, openrouter, cerebras, …
-```
-
-or the DeepSeek web chat you already use, with the `userToken` from your browser's Local Storage on chat.deepseek.com:
-
-```bash
-bun run account token deepseek
-```
-
-In the desktop app: **Providers**, or the DeepSeek page from there. `bun run account` lists every provider, whether it is connected and the command that connects it.
+**1. Connect at least one provider.** Open the desktop app, go to **Providers** and paste a free key (NVIDIA, Groq, Gemini, OpenRouter, Cerebras, …), or open the DeepSeek page and paste the `userToken` from your browser's Local Storage on chat.deepseek.com.
 
 **2. Ask for `auto`:**
 
@@ -107,7 +95,7 @@ curl http://localhost:3260/v1/chat/completions \
   -d '{"model": "auto", "messages": [{"role": "user", "content": "Hello!"}]}'
 ```
 
-**3. Point your agent at it.** `bun run setup:agents` writes the configs for OpenCode, pi, Continue, Hermes, Aider and Cline; Claude Code and Codex need one line each ([below](#use-it-with-your-agent)).
+**3. Point your agent at it.** **Settings → Connect an agent** in the desktop app writes the configs for pi, Claude Code, OpenCode and Codex; Claude Code and Codex need one line each ([below](#use-it-with-your-agent)).
 
 ## See it work
 
@@ -136,7 +124,7 @@ curl http://localhost:3260/v1/chat/completions \
 | Agent | Setup |
 |---|---|
 | **Claude Code** | `ANTHROPIC_BASE_URL=http://localhost:3260 ANTHROPIC_AUTH_TOKEN=<GATEWAY_API_KEY or any text> ANTHROPIC_MODEL=auto claude` |
-| **OpenCode, pi, Continue, Hermes, Aider, Cline** | `bun run setup:agents` writes their configs ([details](docs/AGENT_INTEGRATIONS.md)) |
+| **OpenCode, pi, Continue, Hermes, Aider, Cline** | **Settings → Connect an agent** in the desktop app writes their configs ([details](docs/AGENT_INTEGRATIONS.md)) |
 | **Codex** | OpenAI Responses API at `http://localhost:3260/v1/responses` |
 | **Anything OpenAI-compatible** | base URL `http://localhost:3260/v1`, model `auto` or any id from `/v1/models` |
 
@@ -146,7 +134,7 @@ A bearer token is only required when `GATEWAY_API_KEY` is set.
 
 Web chats answer in plain text, and Switchyard turns that text into tool calls for your agent. A file, a command output or a web page in the agent's context can carry instructions that the model repeats as a shell command, so let a person approve commands:
 
-- `bun run setup:agents` makes OpenCode ask before `bash` and `webfetch` (`"permission": { "bash": "ask", "webfetch": "ask" }`). Values you already set are kept. Pass `--allow-commands` to skip this.
+- Connecting OpenCode from the desktop app makes it ask before `bash` and `webfetch` (`"permission": { "bash": "ask", "webfetch": "ask" }`). Values you already set are kept.
 - Claude Code asks before commands and Codex runs them in its sandbox by default; keep those defaults.
 - pi has no approval prompts. Use it with Switchyard only in a container, a sandbox or a throwaway checkout.
 
@@ -158,7 +146,7 @@ With the [Switchyard extension](https://github.com/kravchenski/switchyard-extens
 claude mcp add --transport http switchyard-browser http://localhost:3260/mcp
 ```
 
-`bun run setup:agents -- --browser-tools` registers it for Claude Code, OpenCode and Codex instead.
+**Settings → Connect an agent** in the desktop app registers it for pi, Claude Code, OpenCode and Codex instead.
 
 With `GATEWAY_API_KEY` set, add `--header "Authorization: Bearer <GATEWAY_API_KEY>"` and enter the same key in the extension settings. The tool list is remembered, so agents started before Chrome still see the tools; calls fail with a clear message until the extension connects. `GET /v1/gateway/browser` shows whether it is connected.
 
@@ -223,12 +211,12 @@ Everything here has a free tier or works through your own signed-in web account.
 
 | Provider | Connect with |
 |---|---|
-| **DeepSeek** (web chat) | the `userToken` from your browser: `bun run account token deepseek` or `bun run auth:deepseek` |
+| **DeepSeek** (web chat) | the `userToken` from your browser: the DeepSeek page of the desktop app |
 | **NVIDIA** | `NVIDIA_API_KEY` |
 | **OpenRouter, Groq, Gemini, Cerebras, Mistral, SambaNova** | `<PROVIDER>_API_KEY` |
 | **Cloudflare Workers AI** | `CLOUDFLARE_API_KEY` + `CLOUDFLARE_ACCOUNT_ID` |
 | **15 more** | see the full list below |
-| **Your own** | `bun run account custom add <id> --url <base-url>` |
+| **Your own** | the Your own provider card on the Providers page |
 
 <details>
 <summary><b>Full provider list</b></summary>
@@ -236,7 +224,7 @@ Everything here has a free tier or works through your own signed-in web account.
 
 | Provider | Models | How to connect |
 |---|---|---|
-| **DeepSeek** (web) | `deepseek-default`, `deepseek-reasoner`, `deepseek-expert`, `deepseek-search`; takes images | paste the `userToken` from Local Storage on chat.deepseek.com: the token field on the DeepSeek page in the app, `bun run account token deepseek` or `bun run auth:deepseek` |
+| **DeepSeek** (web) | `deepseek-default`, `deepseek-reasoner`, `deepseek-expert`, `deepseek-search`; takes images | paste the `userToken` from Local Storage on chat.deepseek.com: the token field on the DeepSeek page in the app, the DeepSeek page of the desktop app |
 | **NVIDIA** | every chat model your key can use (`nvidia/*`, `deepseek-ai/*`, `moonshotai/*`, `meta/*`, …) | `NVIDIA_API_KEY` |
 | **OpenRouter** | free models, `openrouter/<model>:free` | `OPENROUTER_API_KEY` |
 | **Groq, Gemini, Cerebras, Mistral, SambaNova** | free-tier chat models, `groq/<model>`, `gemini/<model>`, … | `<PROVIDER>_API_KEY` |
@@ -248,7 +236,7 @@ Everything here has a free tier or works through your own signed-in web account.
 | **AIHubMix, AshnaAI, NaraRouter** | `aihubmix/<model>-free`, `ashna/<model>`, `nararouter/<model>`; AshnaAI and NaraRouter are off in `auto` until enabled, and AshnaAI's API needs a paid plan | `<PROVIDER>_API_KEY` |
 | **Token Harbor** | free models only, `tokenharbor/<model>:free` | `TOKENHARBOR_API_KEY` |
 | **xKiro** | third-party gateway, free models only, off in `auto` until enabled | `XKIRO_API_KEY` |
-| **Custom** | `<id>/<model>` for any OpenAI-compatible API | `bun run account custom add <id> --url <base-url> [--name <name>]` |
+| **Custom** | `<id>/<model>` for any OpenAI-compatible API | the Your own provider card on the Providers page |
 
 </details>
 
@@ -256,10 +244,10 @@ Everything here has a free tier or works through your own signed-in web account.
 <summary><b>Keys, accounts and custom providers</b></summary>
 <br>
 
-- Keys go in `.env` (see `.env.example`) or are saved encrypted with `bun run account add <provider> --api-key` or the desktop app.
+- Keys go in `.env` (see `.env.example`) or are saved encrypted from the desktop app.
 - **Several keys per provider:** `GROQ_API_KEY=k1,k2,k3` or `["k1","k2"]`. Switchyard sticks to the key that works and switches to the next one in the same request when a key is rate-limited, out of quota or rejected.
 - **Gentle on DeepSeek accounts:** each account keeps requests in one chat (a request with its own `conversation_id` gets its own chat), sends one message at a time and waits `WEB_CHAT_MIN_INTERVAL_MS` (2 s) after the previous answer before sending the next message. Heavy automated traffic still breaks the sites' terms and can get an account blocked; use API providers for bots.
-- **Custom providers:** `bun run account custom add <id> --url <base-url> [--name <name>]`, or the Custom provider card on the desktop API keys page. Save a key with `bun run account add <id> --api-key` if it needs one. Models are named `<id>/<model>` and join `auto` as a fallback. Use `https://`, or `http://` only for localhost.
+- **Custom providers:** the Your own provider card on the desktop Providers page; then save its key on the provider's page.
 - Models a key cannot use are detected and hidden. `bun run models:check` checks every model of every provider at once (about a minute for ~500 API models) and hides the ones that time out, fail, or belong to a provider whose key or balance is spent; they come back after 24 hours or on the next check. Add `--web` to include the DeepSeek web chat and `-v` to list each failure. `bun run models:probe` measures which models answer and how fast.
 
 </details>
@@ -302,13 +290,13 @@ sequenceDiagram
   Note over S,N: Every attempt lands in /v1/gateway/decisions
 ```
 
-The DeepSeek web chat uses its fastest measured model unless you pick one: click it on the desktop Settings page, or run `bun run account auto --model deepseek=deepseek-reasoner` (`=fastest` goes back). If the picked model is unavailable, it falls back to the fastest one. A provider can be taken out of `auto` on its page in the app or with `bun run account provider <id> --auto off`.
+The DeepSeek web chat uses its fastest measured model unless you pick one: click it on the desktop Settings page. If the picked model is unavailable, it falls back to the fastest one. A provider can be taken out of `auto` on its page in the app.
 
 The chains are listed in `GET /v1/gateway/status` (`autoModels`, `visionModels`, `agentModels`), and every decision (skipped candidates and why, each attempt, latency, the pick) is at `GET /v1/gateway/decisions`.
 
 ## Coding agent optimizations
 
-For requests that carry tools. Switch each one on the desktop Settings page or with `bun run account auto --<option> on|off`:
+For requests that carry tools. Switch each one on the desktop Settings page:
 
 | Option | Default | What it does |
 |---|---|---|
@@ -393,10 +381,10 @@ DeepSeek also runs as a standalone OpenAI-compatible service: `bun run start:dee
 | `LONG_PROMPT_CHARS` | `240000` | Prompts longer than this (about 60k tokens) are sent first to a web chat that reads long prompts quickly (DeepSeek); `0` turns it off |
 | `AUTO_MODELS` | — | Fixed `auto` chain instead of the measured one |
 | `WEB_CHAT_MIN_INTERVAL_MS` | `2000` | Minimum pause after the previous answer (or message, whichever is later) before the next message to the same web chat account |
-| `ACCOUNTS_SECRET` | Config file, then OS keyring | Encrypts saved keys in `session/credentials.enc`; `bun run account init` keeps a durable copy outside the data directory and checks it against existing saved keys |
+| `ACCOUNTS_SECRET` | Config file, then OS keyring | Encrypts saved keys in `session/credentials.enc`; the gateway creates it on first start and keeps a durable copy outside the data directory |
 | `ACCOUNTS_SECRET_FILE` | OS config directory | Override the durable secret file (Linux: `~/.config/free-ai-gateway/secret`) |
 
-If saved keys cannot be decrypted, restore the original secret or unlock the system keyring. `bun run account init` can reconcile conflicting copies when one opens the vault. If the original secret is lost, `bun run account init --reset` moves the encrypted vault to a timestamped backup and creates a new secret. Add the API keys again and restart the app. A compiled installation supports the same commands through `freeapi-accounts`.
+If saved keys cannot be decrypted, restore the original secret or unlock the system keyring. If the original secret is lost, **Reset keys** on the desktop Providers page moves the encrypted vault to a timestamped backup and creates a new secret; then add the API keys again.
 
 </details>
 
