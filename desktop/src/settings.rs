@@ -34,6 +34,15 @@ pub fn save(root: &Path, settings: &DesktopSettings) -> Result<(), String> {
     std::fs::write(file, text).map_err(|error| error.to_string())
 }
 
+pub fn theme_override(value: Option<&str>) -> Option<ThemeChoice> {
+    match value?.trim() {
+        "light" => Some(ThemeChoice::Light),
+        "dark" => Some(ThemeChoice::Dark),
+        "system" => Some(ThemeChoice::System),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct AutoSettings {
     pub order: Vec<String>,
@@ -71,6 +80,15 @@ mod tests {
         std::fs::write(settings_file(&root), "not json").unwrap();
         assert_eq!(load(&root), DesktopSettings::default());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reads_a_theme_override_without_saving_it() {
+        assert_eq!(theme_override(Some("dark")), Some(ThemeChoice::Dark));
+        assert_eq!(theme_override(Some(" light ")), Some(ThemeChoice::Light));
+        assert_eq!(theme_override(Some("system")), Some(ThemeChoice::System));
+        assert_eq!(theme_override(Some("blue")), None);
+        assert_eq!(theme_override(None), None);
     }
 
     #[test]
