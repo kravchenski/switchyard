@@ -157,7 +157,11 @@ impl Shell {
                     .await;
                 polls += 1;
                 let updated = this.update(cx, |shell, cx| {
+                    let was_online = matches!(shell.health, Health::Online);
                     shell.apply_health(healthy);
+                    if polls == 1 && !healthy && !shell.gateway.is_running() {
+                        shell.toggle_gateway(cx);
+                    }
                     match status {
                         Some(Ok(status)) => {
                             shell.status = Some(status);
@@ -170,7 +174,7 @@ impl Shell {
                             shell.status_error = None;
                         }
                     }
-                    if polls.is_multiple_of(OVERVIEW_EVERY_POLLS) {
+                    if (healthy && !was_online) || polls.is_multiple_of(OVERVIEW_EVERY_POLLS) {
                         shell.refresh(cx);
                     }
                     cx.notify();
