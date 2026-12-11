@@ -242,12 +242,10 @@ export const FREE_API_PROVIDERS: ApiProviderDefinition[] = [
       upstreamModels: false,
       models: [
         '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-        '@cf/moonshotai/kimi-k2.6',
         '@cf/zai-org/glm-4.7-flash',
+        '@cf/qwen/qwen3-30b-a3b-fp8',
         '@cf/google/gemma-4-26b-a4b-it',
         '@cf/qwen/qwen2.5-coder-32b-instruct',
-        '@cf/qwen/qwq-32b',
-        '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b',
         '@cf/meta/llama-3.2-3b-instruct',
       ].map(model => `cloudflare/${model}`),
     },
