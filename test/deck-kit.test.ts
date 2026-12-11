@@ -73,7 +73,7 @@ describe('science deck kit', () => {
   });
 
   test('reports unsourced numbers, unknown sources and part names the model does not have', async () => {
-    const { dir, code, report } = await build({ title: 'Heart', sources: {}, slides: [{ type: 'claim', title: 'It beats 100,000 times a day', points: ['see [nobody]'], image: { src: 'models/heart.glb' } }, topic({ 'mitral': {} })] });
+    const { dir, code, report } = await build({ title: 'Heart', sources: {}, slides: [{ type: 'claim', title: 'It beats 100,000 times a day', points: ['see [nobody]'], image: { src: 'models/heart.glb' } }, topic({ 'mitral': {} }), { type: 'claim', title: 'Words only', points: ['A plain line.'] }] });
     try {
       expect(code).toBe(1);
       expect(report.problems.join('\n')).toContain('slide 1: number without a source');
@@ -81,6 +81,7 @@ describe('science deck kit', () => {
       expect(report.problems).toContain('unknown source [nobody]');
       expect(report.problems).toContain('no sources slide');
       expect(report.problems).toContain('slide 1: image has no credit (author, license, source)');
+      expect(report.problems).toContain('slide 3: text only; add a picture (build.py images) or a chart');
       expect(report.problems.join('\n')).not.toContain('predict');
     } finally {
       await rm(dir, { recursive: true, force: true });

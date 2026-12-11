@@ -20,8 +20,8 @@ You write one `deck.json`. `scripts/build.py` fetches the 3D models, checks the 
 
 1. Collect 4-6 references for the topic: Dribbble (`dribbble.com/search/<topic> presentation`), Behance, Awwwards, Refero and journal figures (Nature, Distill). Open them with `switchyard-browser` and take screenshots, or use web search.
 2. Write a 4-line brief in `deck.json` `"brief"`: mood, palette (at most 4 colors: paper, ink, muted, one accent), type (one family), and what you borrowed from which reference.
-3. The pages are drawn as plates from a scientific atlas: warm paper, Bodoni display type, hairline rules, italic labels on leader lines, a legend and Roman-numbered steps. Change only colors in `"theme"` (`paper`, `ink`, `muted`, `line`, `rule`, `accent`) when the brief needs it.
-4. Never: gradients, glass, glow, emoji, kickers over every title, 01/02/03 markers, invented stat rows, several accent colors, centered body text.
+3. The pages are drawn like plates from a scientific atlas: white paper, a serif for titles and a sans for text, leader-line labels, a legend and Roman-numbered steps. The title slide is dark with the deck picture (`"image"` at the top level) bleeding off the right edge. Every other slide carries a picture, a chart, a big number or the 3D model. Change only colors in `"theme"` (`paper`, `ink`, `muted`, `line`, `rule`, `accent`) when the brief needs it.
+4. Never: gradients, glass, glow, emoji, kickers over every title, lines under titles, color bars, cream backgrounds, 01/02/03 markers, invented stat rows, several accent colors, centered body text, a title ending in a period.
 
 ## 3. Get a real 3D model for each topic
 
@@ -57,7 +57,6 @@ Pick the largest picture that shows exactly what the slide says, then `build.py 
   "title": "How the heart moves blood",
   "subtitle": "Four chambers, four valves, two circuits",
   "author": "…", "date": "2026",
-  "kicker": "Anatomy",
   "brief": "Clinical and calm. Paper white, ink, one red accent. From: …",
   "theme": {"accent": "#D7263D"},
   "sources": {"guyton2020": "Hall JE, Hall ME (2020). Guyton and Hall Textbook of Medical Physiology, 14th ed. Elsevier."},

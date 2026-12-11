@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write deck.pptx in the atlas style from a prepared deck read on stdin: python3 pptx_export.py <deck folder>."""
+"""Write deck.pptx from a prepared deck read on stdin: python3 pptx_export.py <deck folder>."""
 import json
 import re
 import sys
@@ -8,34 +8,46 @@ from pathlib import Path
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE
-from pptx.enum.shapes import MSO_CONNECTOR
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.util import Inches, Pt
 
-DISPLAY, TEXT = "Georgia", "Arial"
+HEAD, BODY = "Cambria", "Calibri"
 ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
 CITE = re.compile(r"\[([a-z0-9_-]+)\]", re.I)
 W, H = Inches(13.333), Inches(7.5)
-LEFT, TOP = Inches(0.6), Inches(0.95)
+M = Inches(0.6)
+TITLE_Y, TITLE_H = Inches(0.55), Inches(1.3)
+CONTENT_Y = Inches(2.1)
+PICTURES = {".png", ".jpg", ".jpeg", ".gif"}
 
 
 def color(value):
     return RGBColor.from_string(value.lstrip("#").upper()[:6])
 
 
-class Plate:
+def lines(text, inches, size):
+    per_line = max(1, int(inches * 120 / size))
+    return max(1, -(-len(CITE.sub("", text or "")) // per_line))
+
+
+class Deck:
     def __init__(self, deck, base):
         self.deck, self.base = deck, base
-        theme = {"paper": "#F4F0E8", "ink": "#1C1B18", "muted": "#77726A", "rule": "#CFC8BB", "accent": "#A3302A", **deck.get("theme", {})}
+        theme = {"paper": "#FFFFFF", "ink": "#171717", "muted": "#6B6B6B", "rule": "#E4E4E4", "accent": "#A3302A", **deck.get("theme", {})}
         self.paper, self.ink, self.muted, self.faint, self.accent = (color(theme[k]) for k in ["paper", "ink", "muted", "rule", "accent"])
         self.order = list(deck.get("citeOrder", []))
         self.prs = Presentation()
         self.prs.slide_width, self.prs.slide_height = W, H
+        part = self.prs.slide_master.part.part_related_by(RT.THEME)
+        xml = part.blob.decode()
+        xml = re.sub(r'(<a:majorFont>\s*<a:latin typeface=")[^"]*', rf"\g<1>{HEAD}", xml)
+        xml = re.sub(r'(<a:minorFont>\s*<a:latin typeface=")[^"]*', rf"\g<1>{BODY}", xml)
+        part._blob = xml.encode()
 
-    def runs(self, paragraph, text, size, font=TEXT, bold=False, italic=False, tone=None, caps=False, spacing=0):
-        parts = CITE.split(text or "")
-        for k, part in enumerate(parts):
+    def runs(self, paragraph, text, size, head=False, bold=False, italic=False, tone=None):
+        for k, part in enumerate(CITE.split(text or "")):
             if k % 2:
                 if part not in self.deck.get("sources", {}):
                     continue
@@ -43,179 +55,201 @@ class Plate:
                     self.order.append(part)
                 run = paragraph.add_run()
                 run.text = str(self.order.index(part) + 1)
-                run.font.size, run.font.name, run.font.color.rgb = Pt(max(8, size * 0.55)), TEXT, self.accent
+                run.font.size, run.font.color.rgb, run.font.bold = Pt(max(9, size * 0.6)), self.accent, True
                 run.font._rPr.set("baseline", "30000")
-                continue
-            if not part:
-                continue
-            run = paragraph.add_run()
-            run.text = part.upper() if caps else part
-            run.font.size, run.font.name, run.font.bold, run.font.italic = Pt(size), font, bold, italic
-            run.font.color.rgb = tone or self.ink
-            if spacing:
-                run.font._rPr.set("spc", str(spacing))
+            elif part:
+                run = paragraph.add_run()
+                run.text = part
+                run.font.size, run.font.bold, run.font.italic = Pt(size), bold, italic
+                run.font.color.rgb = tone or self.ink
+                if head:
+                    run.font.name = "+mj-lt"
 
-    def box(self, slide, x, y, w, h, text, size, anchor=MSO_ANCHOR.TOP, align=PP_ALIGN.LEFT, **style):
-        frame = slide.shapes.add_textbox(x, y, w, h).text_frame
+    def text(self, slide, x, y, w, h, paragraphs, size, anchor=MSO_ANCHOR.TOP, space=0, name="", **style):
+        shape = slide.shapes.add_textbox(x, y, w, h)
+        if name:
+            shape.name = name
+        frame = shape.text_frame
         frame.word_wrap, frame.vertical_anchor = True, anchor
         frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
-        for k, line in enumerate(text if isinstance(text, list) else [text]):
+        for k, item in enumerate(paragraphs if isinstance(paragraphs, list) else [paragraphs]):
             paragraph = frame.paragraphs[0] if k == 0 else frame.add_paragraph()
-            paragraph.alignment = align
-            self.runs(paragraph, line, size, **style)
+            paragraph.alignment = PP_ALIGN.LEFT
+            if space and k:
+                paragraph.space_before = Pt(space)
+            self.runs(paragraph, item, size, **style)
         return frame
 
-    def rule(self, slide, x, y, w, weight=0.75, tone=None):
-        line = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, x, y, x + w, y)
-        line.line.color.rgb, line.line.width = tone or self.ink, Pt(weight)
-
-    def new(self, index, total, notes=""):
-        slide = self.prs.slides.add_slide(self.prs.slide_layouts[6])
+    def slide(self, index, total, title=None, dark=False, notes=""):
+        slide = self.prs.slides.add_slide(self.prs.slide_layouts[5 if title is not None else 6])
         slide.background.fill.solid()
-        slide.background.fill.fore_color.rgb = self.paper
-        third = (W - 2 * LEFT) // 3
-        head = dict(size=8, bold=True, caps=True, spacing=200)
-        self.box(slide, LEFT, Inches(0.4), third, Inches(0.3), f"/ {self.deck.get('kicker', 'Science')}", **head)
-        self.box(slide, LEFT + third, Inches(0.4), third, Inches(0.3), f"/ {self.deck.get('title', '')}", **head)
-        self.box(slide, LEFT + 2 * third, Inches(0.4), third, Inches(0.3), f"/ {index + 1:02d}–{total:02d}", align=PP_ALIGN.RIGHT, **head)
-        if notes:
-            slide.notes_slide.notes_text_frame.text = CITE.sub("", notes)
+        slide.background.fill.fore_color.rgb = self.ink if dark else self.paper
+        if title is not None:
+            box = slide.shapes.title
+            box.left, box.top, box.width, box.height = M, TITLE_Y, W - 2 * M, TITLE_H
+            frame = box.text_frame
+            frame.word_wrap, frame.vertical_anchor = True, MSO_ANCHOR.TOP
+            frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
+            paragraph = frame.paragraphs[0]
+            paragraph.alignment = PP_ALIGN.LEFT
+            self.runs(paragraph, CITE.sub("", title).rstrip(" ."), 36, head=True)
+        self.text(slide, M, H - Inches(0.5), Inches(2), Inches(0.3), f"{index + 1} / {total}", 10, tone=self.muted, name="Slide number")
+        if notes.strip():
+            slide.notes_slide.notes_text_frame.text = CITE.sub("", notes).strip()
         return slide
 
-    def title(self, slide, s):
-        d = self.deck
-        self.box(slide, LEFT, Inches(2.2), Inches(10), Inches(3), d.get("title", ""), 60, anchor=MSO_ANCHOR.BOTTOM, font=DISPLAY, caps=True)
-        if d.get("subtitle"):
-            self.box(slide, LEFT, Inches(5.3), Inches(10), Inches(0.6), d["subtitle"], 22, font=DISPLAY, italic=True)
-        self.rule(slide, LEFT, Inches(6.05), Inches(5), 2.5)
-        self.box(slide, LEFT, Inches(6.2), Inches(8), Inches(0.3), " · ".join(x for x in [d.get("author"), d.get("date")] if x), 8, bold=True, caps=True, spacing=200, tone=self.muted)
-
-    def heading(self, slide, text, y=TOP + Inches(0.3)):
-        self.box(slide, LEFT, y, Inches(5), Inches(3), text, 32, font=DISPLAY)
-
-    def paragraphs(self, slide, points, x, y, w):
-        self.rule(slide, x, y, w)
-        for point in points:
-            self.box(slide, x, y + Inches(0.12), w, Inches(0.8), point, 15)
-            lines = max(1, len(CITE.sub("", point)) // 70 + 1)
-            y += Inches(0.32 * lines + 0.3)
-            self.rule(slide, x, y, w, tone=self.faint)
-        return y
-
-    def claim(self, slide, s):
-        self.heading(slide, s.get("title", ""))
-        x, w = LEFT + Inches(5.7), Inches(6.4)
-        y = TOP + Inches(0.3)
-        image = s.get("image")
-        if image and self.figure(slide, self.base / image["src"], x, y, w, Inches(5.1)):
-            caption = f"Fig. {s.get('figure', '')} {image.get('caption', '')}".replace("Fig.  ", "")
-            self.box(slide, x, y + Inches(5.2), w, Inches(0.5), [caption, image.get("credit", "")], 9, font=DISPLAY, italic=True, tone=self.muted)
-            self.paragraphs(slide, s.get("points", []), LEFT, TOP + Inches(2.4), Inches(5))
-            return
-        if s.get("chart"):
-            chart = s["chart"]
-            data = CategoryChartData()
-            data.categories = chart["categories"]
-            data.add_series(chart["series"][0].get("name", ""), chart["series"][0]["values"])
-            graphic = slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, x, y, w, Inches(3.6), data).chart
-            graphic.has_legend = False
-            plot = graphic.plots[0]
-            plot.gap_width, plot.has_data_labels = 60, True
-            plot.data_labels.font.size, plot.data_labels.font.name = Pt(10), TEXT
-            for k, point in enumerate(plot.series[0].points):
-                point.format.fill.solid()
-                point.format.fill.fore_color.rgb = self.accent if k == chart.get("highlight") else self.ink
-            graphic.value_axis.visible = False
-            graphic.value_axis.has_major_gridlines = False
-            graphic.category_axis.tick_labels.font.size = Pt(9)
-            graphic.category_axis.tick_labels.font.name = TEXT
-            y += Inches(3.8)
-        self.paragraphs(slide, s.get("points", []), x, y, w)
-
-    def number(self, slide, s):
-        self.heading(slide, s.get("title", ""), TOP + Inches(1.6))
-        frame = self.box(slide, LEFT + Inches(5.7), TOP + Inches(1.0), Inches(6.4), Inches(2.6), s.get("value", ""), 150, anchor=MSO_ANCHOR.BOTTOM, font=DISPLAY)
-        if s.get("unit"):
-            self.runs(frame.paragraphs[0], " " + s["unit"], 34, font=DISPLAY, italic=True)
-        self.box(slide, LEFT + Inches(5.7), TOP + Inches(3.8), Inches(6.4), Inches(1), s.get("label", ""), 20, font=DISPLAY, italic=True)
-
-    def topic(self, slide, s, index):
-        model = s["model"]
-        x, y, w, h = LEFT, TOP + Inches(0.25), Inches(7.1), Inches(5.6)
-        shot = self.base / "topics" / f"{index + 1:02d}.png"
-        picture = shot if shot.is_file() else self.base / s["image"]["src"] if s.get("image") else None
-        credit = model.get("credit", "") if shot.is_file() else s.get("image", {}).get("credit", "")
-        tx, tw = LEFT + Inches(7.6), Inches(4.5)
-        if picture and self.figure(slide, picture, x, y + Inches(0.15), w, h - Inches(0.3), s.get("page", "")):
-            self.box(slide, x, y + h + Inches(0.08), w, Inches(0.3), credit, 8, tone=self.muted)
-        else:
-            tx, tw = LEFT + Inches(4.2), Inches(7.9)
-        self.box(slide, tx, y, tw, Inches(1), model.get("name", s.get("title", "")), 34, anchor=MSO_ANCHOR.BOTTOM, font=DISPLAY, caps=True)
-        ty = y + Inches(1.05)
-        if model.get("latin"):
-            self.box(slide, tx, ty, tw, Inches(0.4), model["latin"], 16, font=DISPLAY, italic=True)
-            ty += Inches(0.45)
-        self.rule(slide, tx, ty, tw, 2.5)
-        self.box(slide, tx, ty + Inches(0.12), tw, Inches(0.5), s.get("title", ""), 14, bold=True)
-        ty += Inches(0.6)
-        text = " ".join(s.get("points", [])) or model.get("intro", "")
-        if text:
-            self.box(slide, tx, ty, tw, Inches(1), text, 13)
-            ty += Inches(0.22 * (len(text) // int(tw / Inches(1) * 11) + 1) + 0.25)
-        for k, step in enumerate(s.get("tour", [])[:5]):
-            self.rule(slide, tx, ty, tw, tone=self.faint if k else self.ink)
-            self.box(slide, tx, ty + Inches(0.08), Inches(0.45), Inches(0.3), f"{ROMAN[k]}.", 14, font=DISPLAY, tone=self.accent)
-            frame = self.box(slide, tx + Inches(0.45), ty + Inches(0.08), tw - Inches(0.45), Inches(0.7), step.get("title", ""), 12, bold=True)
-            body = step["predict"]["question"] if step.get("predict") else step.get("text", "")
-            self.runs(frame.add_paragraph(), body, 12, italic=bool(step.get("predict")))
-            ty += Inches(0.72)
-
-    def figure(self, slide, path, x, y, w, h, link=""):
-        if path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".gif"} or not path.is_file():
-            return False
+    def picture(self, slide, path, x, y, w, h, link="", cover=False):
+        if not path or path.suffix.lower() not in PICTURES or not path.is_file():
+            return None
         picture = slide.shapes.add_picture(str(path), x, y)
-        scale = min(w / picture.width, h / picture.height)
-        picture.width, picture.height = int(picture.width * scale), int(picture.height * scale)
-        picture.left, picture.top = x + (w - picture.width) // 2, y + (h - picture.height) // 2
+        scale = (max if cover else min)(w / picture.width, h / picture.height)
+        width, height = int(picture.width * scale), int(picture.height * scale)
+        if cover:
+            crop_x, crop_y = (width - w) / 2 / width, (height - h) / 2 / height
+            picture.crop_left = picture.crop_right = crop_x
+            picture.crop_top = picture.crop_bottom = crop_y
+            picture.left, picture.top, picture.width, picture.height = x, y, w, h
+        else:
+            picture.width, picture.height = width, height
+            picture.left, picture.top = x, y
         if link:
             picture.click_action.hyperlink.address = link
-        return True
+        return picture
 
-    def sources(self, slide, s):
-        self.heading(slide, "Sources")
+    def caption(self, slide, x, y, w, image, figure=None):
+        label = f"Fig. {figure}  " if figure else ""
+        frame = self.text(slide, x, y, w, Inches(0.6), label + (image.get("caption") or ""), 11, tone=self.ink)
+        self.runs(frame.add_paragraph(), image.get("credit", ""), 10, tone=self.muted)
+
+    def image_path(self, s):
+        return self.base / s["image"]["src"] if s.get("image") else None
+
+    def title(self, s, index, total):
+        d = self.deck
+        image = s.get("image") or d.get("image")
+        slide = self.slide(index, total, dark=True)
+        half = W // 2
+        has_picture = image and self.picture(slide, self.base / image["src"], half, 0, W - half, H, cover=True)
+        width = half - 2 * M if has_picture else W - 2 * M
+        self.text(slide, M, Inches(1.2), width, Inches(3.6), d.get("title", ""), 48, anchor=MSO_ANCHOR.BOTTOM, head=True, tone=self.paper)
+        if d.get("subtitle"):
+            self.text(slide, M, Inches(5.0), width, Inches(0.9), d["subtitle"], 20, tone=RGBColor(0xCF, 0xCF, 0xCF))
+        by = " · ".join(x for x in [d.get("author"), d.get("date")] if x)
+        if by:
+            self.text(slide, M, Inches(6.2), width, Inches(0.4), by, 12, tone=RGBColor(0xA8, 0xA8, 0xA8))
+
+    def points(self, slide, items, x, y, w):
+        if items:
+            self.text(slide, x, y, w, H - y - Inches(0.9), items, 16, space=14)
+
+    def claim(self, s, index, total, notes):
+        slide = self.slide(index, total, s.get("title", ""), notes=notes)
+        left_w, right_x = Inches(5.0), M + Inches(5.6)
+        right_w = W - right_x - M
+        figure_h = H - CONTENT_Y - Inches(1.4)
+        if s.get("image") and self.picture(slide, self.image_path(s), right_x, CONTENT_Y, right_w, figure_h):
+            self.caption(slide, right_x, CONTENT_Y + figure_h + Inches(0.12), right_w, s["image"], s.get("figure"))
+            self.points(slide, s.get("points", []), M, CONTENT_Y, left_w)
+        elif s.get("chart"):
+            self.chart(slide, s["chart"], right_x, CONTENT_Y, right_w, figure_h + Inches(0.6))
+            self.points(slide, s.get("points", []), M, CONTENT_Y, left_w)
+        else:
+            self.points(slide, s.get("points", []), M, CONTENT_Y, Inches(8.5))
+
+    def chart(self, slide, chart, x, y, w, h):
+        data = CategoryChartData()
+        data.categories = chart["categories"]
+        data.add_series(chart["series"][0].get("name", ""), chart["series"][0]["values"])
+        graphic = slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, x, y, w, h, data).chart
+        graphic.has_legend, graphic.has_title = False, False
+        graphic.font.size, graphic.font.name = Pt(12), BODY
+        graphic.font.color.rgb = self.muted
+        plot = graphic.plots[0]
+        plot.gap_width, plot.has_data_labels = 70, True
+        labels = plot.data_labels
+        labels.font.size, labels.font.bold, labels.position = Pt(14), True, XL_LABEL_POSITION.OUTSIDE_END
+        labels.font.color.rgb = self.ink
+        if chart.get("unit"):
+            labels.number_format, labels.number_format_is_linked = f'0" {chart["unit"]}"', False
+        for k, point in enumerate(plot.series[0].points):
+            point.format.fill.solid()
+            point.format.fill.fore_color.rgb = self.accent if k == chart.get("highlight") else RGBColor(0xBD, 0xBD, 0xBD)
+        graphic.value_axis.visible = False
+        graphic.value_axis.has_major_gridlines = False
+        graphic.category_axis.format.line.color.rgb = self.ink
+        graphic.category_axis.tick_labels.font.size = Pt(12)
+
+    def number(self, s, index, total, notes):
+        slide = self.slide(index, total, s.get("title", ""), notes=notes)
+        frame = self.text(slide, M, CONTENT_Y + Inches(0.3), W - 2 * M, Inches(2.6), s.get("value", ""), 120, anchor=MSO_ANCHOR.BOTTOM, head=True, tone=self.accent)
+        if s.get("unit"):
+            self.runs(frame.paragraphs[0], "  " + s["unit"], 24, tone=self.ink)
+        self.text(slide, M, CONTENT_Y + Inches(3.1), Inches(8), Inches(1), s.get("label", ""), 18, tone=self.muted)
+
+    def topic(self, s, index, total, notes):
+        model = s["model"]
+        slide = self.slide(index, total, s.get("title", ""), notes=notes)
+        shot = self.base / "topics" / f"{index + 1:02d}.png"
+        path = shot if shot.is_file() else self.image_path(s)
+        credit = model.get("credit", "") if shot.is_file() else s.get("image", {}).get("credit", "")
+        fig_w, fig_h = Inches(6.6), H - CONTENT_Y - Inches(1.3)
+        tx = M
+        if self.picture(slide, path, M, CONTENT_Y, fig_w, fig_h, s.get("page", "")):
+            self.text(slide, M, CONTENT_Y + fig_h + Inches(0.12), fig_w, Inches(0.5), credit, 10, tone=self.muted)
+            tx = M + fig_w + Inches(0.6)
+        tw = W - tx - M
+        frame = self.text(slide, tx, CONTENT_Y, tw, Inches(0.6), model.get("name", ""), 24, head=True)
+        if model.get("latin"):
+            self.runs(frame.paragraphs[0], "  " + model["latin"], 16, head=True, italic=True, tone=self.muted)
+        ty = CONTENT_Y + Inches(0.7)
+        intro = " ".join(s.get("points", [])) or model.get("intro", "")
+        if intro:
+            self.text(slide, tx, ty, tw, Inches(1.2), intro, 14)
+            ty += Inches(0.26 * lines(intro, tw / 914400, 14) + 0.25)
+        for k, step in enumerate(s.get("tour", [])[:5]):
+            body = step["predict"]["question"] if step.get("predict") else step.get("text", "")
+            self.text(slide, tx, ty, Inches(0.5), Inches(0.4), f"{ROMAN[k]}.", 16, head=True, tone=self.accent)
+            step_frame = self.text(slide, tx + Inches(0.5), ty, tw - Inches(0.5), Inches(0.8), step.get("title", ""), 14, bold=True)
+            self.runs(step_frame.add_paragraph(), body, 14, italic=bool(step.get("predict")))
+            ty += Inches(0.24 * (1 + lines(body, tw / 914400 - 0.5, 14)) + 0.2)
+        if s.get("page"):
+            link = self.text(slide, tx, H - Inches(1.0), tw, Inches(0.4), "Open the interactive 3D plate", 12, bold=True, tone=self.accent)
+            link.paragraphs[0].runs[0].hyperlink.address = s["page"]
+
+    def sources(self, s, index, total):
+        slide = self.slide(index, total, "Sources")
         items = [self.deck["sources"][i] for i in self.order]
         half = (len(items) + 1) // 2
+        col_w = (W - 2 * M - Inches(0.6)) // 2
         for column, chunk in enumerate([items[:half], items[half:]]):
             if not chunk:
                 continue
-            x, y = LEFT + column * Inches(6.2), TOP + Inches(1.2)
-            self.rule(slide, x, y, Inches(5.8))
+            x, y = M + column * (col_w + Inches(0.6)), CONTENT_Y
             for k, text in enumerate(chunk):
-                n = k + 1 + column * half
-                self.box(slide, x, y + Inches(0.08), Inches(0.35), Inches(0.3), str(n), 9, bold=True, tone=self.accent)
-                self.box(slide, x + Inches(0.35), y + Inches(0.08), Inches(5.45), Inches(0.6), text, 10)
-                y += Inches(0.2 * (len(text) // 85 + 1) + 0.25)
-                self.rule(slide, x, y, Inches(5.8), tone=self.faint)
+                self.text(slide, x, y, Inches(0.4), Inches(0.3), str(k + 1 + column * half), 12, bold=True, tone=self.accent)
+                self.text(slide, x + Inches(0.4), y, col_w - Inches(0.4), Inches(0.8), text, 12)
+                y += Inches(0.21 * lines(text, col_w / 914400 - 0.4, 12) + 0.22)
 
     def write(self, path):
         slides = self.deck["slides"]
+        total = len(slides)
         for index, s in enumerate(slides):
             notes = " ".join([*s.get("points", []), *[t.get("text", "") for t in s.get("tour", [])], s.get("notes", "")])
-            slide = self.new(index, len(slides), notes.strip())
             kind = "topic" if s.get("model") else s.get("type", "claim")
             if kind == "title":
-                self.title(slide, s)
+                self.title(s, index, total)
             elif kind == "number":
-                self.number(slide, s)
+                self.number(s, index, total, notes)
             elif kind == "topic":
-                self.topic(slide, s, index)
+                self.topic(s, index, total, notes)
             elif kind == "sources":
-                self.sources(slide, s)
+                self.sources(s, index, total)
             else:
-                self.claim(slide, s)
+                self.claim(s, index, total, notes)
+        self.prs.core_properties.title = self.deck.get("title", "")
         self.prs.save(path)
 
 
 if __name__ == "__main__":
     base = Path(sys.argv[1])
-    Plate(json.loads(sys.stdin.read()), base).write(base / "deck.pptx")
+    Deck(json.loads(sys.stdin.read()), base).write(base / "deck.pptx")

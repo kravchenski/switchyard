@@ -271,6 +271,8 @@ def check(deck, base):
         for text in [title, *points, slide.get("label", "")]:
             if NUMBER.search(CITE.sub("", text)) and not CITE.search(text) and slide.get("type") != "title" and not slide.get("cite"):
                 problems.append(f"{where}: number without a source: {text[:60]}")
+        if slide.get("type", "claim") == "claim" and not slide.get("model") and not slide.get("image") and not slide.get("chart"):
+            problems.append(f"{where}: text only; add a picture (build.py images) or a chart")
         image = slide.get("image")
         if image:
             if not (base / image.get("src", "")).is_file():
@@ -370,7 +372,7 @@ def build(spec):
         topics.mkdir(exist_ok=True)
         (topics / name).write_text(page(topic, "topic", base, [slide["model"]["src"]]))
         written.append(f"topics/{name}")
-    models = sorted({s["model"]["src"] for s in deck["slides"] if s.get("model")} | {s["image"]["src"] for s in deck["slides"] if s.get("image")})
+    models = sorted({s["model"]["src"] for s in deck["slides"] if s.get("model")} | {s["image"]["src"] for s in deck["slides"] if s.get("image")} | ({deck["image"]["src"]} if deck.get("image") else set()))
     (base / "deck.html").write_text(page(deck, "deck", base, models))
     written.insert(0, "deck.html")
     if deck.get("pptx", True):
