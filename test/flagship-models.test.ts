@@ -24,6 +24,8 @@ const FLAGSHIPS = [
   'gemini-3.1-flash',
   'openai/gpt-5',
   'xiaomi-mimo-v2.6-pro-free',
+  'muse-ember-1.1:free',
+  'meta/muse-ember-1.1:free',
 ];
 
 const NOT_FLAGSHIPS = [
@@ -48,6 +50,7 @@ const NOT_FLAGSHIPS = [
   'openai/gpt-5-mini',
   'gpt-4o',
   'mimo-v2.5:free',
+  'mimo-v2.6-flash:free',
 ];
 
 describe('flagship models', () => {
