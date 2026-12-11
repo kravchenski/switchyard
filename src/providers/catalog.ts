@@ -34,13 +34,6 @@ function isApiChatModel(model: string) {
   return !NON_CHAT_API_MODEL.test(model);
 }
 
-const ZAI_FREE_MODELS = ['glm-4.7-flash', 'glm-4.6v-flash', 'glm-4.5-flash'];
-const BIGMODEL_FREE_MODELS = [...ZAI_FREE_MODELS, 'glm-4.1v-thinking-flash', 'glm-4-flash-250414', 'glm-4-flash', 'glm-z1-flash'];
-
-function freeModelFilter(free: string[]) {
-  return (model: string) => free.includes(model.toLowerCase());
-}
-
 const NVIDIA_PROVIDER: ApiProviderDefinition = {
   id: 'nvidia',
   label: 'NVIDIA',
@@ -141,8 +134,9 @@ export const FREE_API_PROVIDERS: ApiProviderDefinition[] = [
     apiKeyEnv: 'BIGMODEL_API_KEY',
     keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
     namespace: true,
-    modelFilter: freeModelFilter(BIGMODEL_FREE_MODELS),
-    config: { models: ['bigmodel/glm-4.7-flash'] },
+    autoByDefault: false,
+    modelFilter: isApiChatModel,
+    config: { models: ['bigmodel/glm-5.3-flash'] },
   },
   {
     id: 'cohere',
@@ -188,8 +182,9 @@ export const FREE_API_PROVIDERS: ApiProviderDefinition[] = [
     apiKeyEnv: 'ZAI_API_KEY',
     keyUrl: 'https://z.ai/manage-apikey/apikey-list',
     namespace: true,
-    modelFilter: freeModelFilter(ZAI_FREE_MODELS),
-    config: { models: ['zai/glm-4.7-flash'] },
+    autoByDefault: false,
+    modelFilter: isApiChatModel,
+    config: { models: ['zai/glm-5.3-flash'] },
   },
   {
     id: 'ollama-cloud',
@@ -228,15 +223,15 @@ export const FREE_API_PROVIDERS: ApiProviderDefinition[] = [
     account: { env: 'CLOUDFLARE_ACCOUNT_ID', label: 'Account ID' },
     keyUrl: 'https://dash.cloudflare.com/profile/api-tokens',
     namespace: true,
+    autoByDefault: false,
     config: {
       upstreamModels: false,
       models: [
-        '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-        '@cf/zai-org/glm-4.7-flash',
-        '@cf/qwen/qwen3-30b-a3b-fp8',
-        '@cf/google/gemma-4-26b-a4b-it',
-        '@cf/qwen/qwen2.5-coder-32b-instruct',
-        '@cf/meta/llama-3.2-3b-instruct',
+        '@cf/zai-org/glm-5.3',
+        '@cf/zai-org/glm-5.3-flash',
+        '@cf/zai-org/glm-5.2',
+        '@cf/deepseek-ai/deepseek-v4-pro-0813',
+        '@cf/deepseek-ai/deepseek-v4.1-flash-1017',
       ].map(model => `cloudflare/${model}`),
     },
   },

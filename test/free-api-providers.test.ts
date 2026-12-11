@@ -146,10 +146,13 @@ describe('more free providers', () => {
   });
 
 
-  test('BigModel offers only free flagship models and has none today', async () => {
-    const { fetchFn } = upstream(['glm-4-flash-250414', 'glm-4.6', 'glm-4.5-flash', 'GLM-4.7-Flash', 'glm-5.3-flash', 'glm-5.3-flashx', 'embedding-3']);
+  test('BigModel offers its paid GLM-5 flagships and stays out of auto until enabled', async () => {
+    const { fetchFn } = upstream(['glm-4-flash-250414', 'glm-4.6', 'glm-4.5-flash', 'GLM-4.7-Flash', 'glm-5.3-flash', 'glm-5.3-flashx', 'embedding-3', 'glm-5.4']);
     const provider = createApiProvider(definition('bigmodel'), { env: { BIGMODEL_API_KEY: 'k' }, fetch: fetchFn });
-    expect(await provider.listModels()).toEqual([]);
+    expect(await provider.listModels()).toEqual(['bigmodel/glm-5.3-flash', 'bigmodel/glm-5.3-flashx', 'bigmodel/glm-5.4']);
+    const offline = createApiProvider(definition('bigmodel'), { env: { BIGMODEL_API_KEY: 'k' }, fetch: (async () => new Response('down', { status: 500 })) as unknown as typeof fetch });
+    expect(await offline.listModels()).toEqual(['bigmodel/glm-5.3-flash']);
+    expect(defaultAuto('bigmodel')).toBeFalse();
   });
 
   test('shows a provider with an optional key as connected in the overview', () => {
@@ -167,11 +170,12 @@ describe('more free providers', () => {
     expect(calls.at(-1)).toMatchObject({ url: 'https://api.kilo.ai/api/gateway/chat/completions', auth: undefined, body: { model: 'kilo-auto/free' } });
   });
 
-  test('OpenCode Zen keeps only its free models and Z.AI has no free flagship', async () => {
+  test('OpenCode Zen keeps only its free models and Z.AI offers its paid GLM-5 flagships', async () => {
     const zen = createApiProvider(definition('opencode-zen'), { env: { OPENCODE_ZEN_API_KEY: 'k' }, fetch: upstream(['deepseek-v4-flash-free', 'claude-opus-5', 'big-pickle']).fetchFn });
     expect(await zen.listModels()).toEqual(['opencode-zen/deepseek-v4-flash-free']);
     const zai = createApiProvider(definition('zai'), { env: { ZAI_API_KEY: 'k' }, fetch: upstream(['glm-4.7-flash', 'glm-5.3', 'glm-5.3-flash', 'glm-5.3-flashx', 'glm-4.6v-flash']).fetchFn });
-    expect(await zai.listModels()).toEqual([]);
+    expect(await zai.listModels()).toEqual(['zai/glm-5.3', 'zai/glm-5.3-flash', 'zai/glm-5.3-flashx']);
+    expect(defaultAuto('zai')).toBeFalse();
   });
 
   test('Cloudflare puts the Account ID from the saved key or the environment into the URL', async () => {
@@ -183,7 +187,14 @@ describe('more free providers', () => {
     }) as unknown as typeof fetch;
     const cloudflare = definition('cloudflare');
     const saved = createApiProvider(cloudflare, { env: { CLOUDFLARE_API_KEY: 'acc123:token' }, fetch: fetchFn });
-    expect(await saved.listModels()).toEqual([]);
+    expect(await saved.listModels()).toEqual([
+      'cloudflare/@cf/zai-org/glm-5.3',
+      'cloudflare/@cf/zai-org/glm-5.3-flash',
+      'cloudflare/@cf/zai-org/glm-5.2',
+      'cloudflare/@cf/deepseek-ai/deepseek-v4-pro-0813',
+      'cloudflare/@cf/deepseek-ai/deepseek-v4.1-flash-1017',
+    ]);
+    expect(defaultAuto('cloudflare')).toBeFalse();
     await collectChunks((await saved.stream({ model: 'cloudflare/@cf/zai-org/glm-4.7-flash', messages: [{ role: 'user', content: 'hi' }] })).chunks);
     expect(calls.at(-1)).toEqual({ url: 'https://api.cloudflare.com/client/v4/accounts/acc123/ai/v1/chat/completions', auth: 'Bearer token' });
     const fromEnv = createApiProvider(cloudflare, { env: { CLOUDFLARE_API_KEY: 'token2', CLOUDFLARE_ACCOUNT_ID: 'acc9' }, fetch: fetchFn });

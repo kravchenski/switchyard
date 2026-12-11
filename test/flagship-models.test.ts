@@ -80,8 +80,8 @@ describe('flagship models', () => {
   });
 
   test('a provider with no flagship offers no models, not its small ones', async () => {
-    const bigmodel = FREE_API_PROVIDERS.find(provider => provider.id === 'bigmodel')!;
-    const provider = createApiProvider(bigmodel, { env: { [bigmodel.apiKeyEnv]: 'k' }, fetch: modelsFetch(['glm-4.7-flash', 'glm-4-flash']) });
+    const groq = FREE_API_PROVIDERS.find(provider => provider.id === 'groq')!;
+    const provider = createApiProvider(groq, { env: { [groq.apiKeyEnv]: 'k' }, fetch: modelsFetch(['llama-3.3-70b-versatile', 'openai/gpt-oss-120b']) });
     expect(await provider.listModels()).toEqual([]);
   });
 
