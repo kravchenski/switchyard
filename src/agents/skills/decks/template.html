@@ -93,6 +93,12 @@ input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:
 .index button{display:block;width:100%;font:400 11.5px/1.35 var(--text);padding:3px 0;color:var(--muted);break-inside:avoid}
 .index button:hover,.index button.on{color:var(--ink)}
 .hint{font:italic 400 13px/1.4 var(--display);color:var(--muted);margin-top:14px}
+.claim>div>.paras{margin-top:26px}
+.fig{display:flex;flex-direction:column;min-height:0;border-top:1px solid var(--line);padding-top:14px}
+.fig img{flex:1;min-height:0;width:100%;object-fit:contain;object-position:left top;mix-blend-mode:multiply}
+.fig figcaption{font:italic 400 15px/1.4 var(--display);margin-top:10px;max-width:60ch}
+.fig figcaption b{font-style:normal;font-weight:600;margin-right:4px}
+.fig figcaption span{display:block;font:400 10.5px/1.4 var(--text);font-style:normal;color:var(--muted);margin-top:4px}
 .more{font:600 10.5px var(--text);letter-spacing:.16em;text-transform:uppercase;margin-top:16px;text-decoration:none;border-bottom:1px solid var(--ink);align-self:start}
 body.topic .nav{display:none}
 .cover h1,.name,.value,h2{font-optical-sizing:none;font-variation-settings:"opsz" 24}
@@ -406,6 +412,13 @@ function plateHtml(slide) {
     </aside></div>`;
 }
 
+const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
+function figureHtml(slide) {
+  const image = slide.image, ext = image.src.split('.').pop().toLowerCase();
+  const src = assets[image.src] ? `data:${MIME[ext] || 'image/png'};base64,${assets[image.src]}` : esc(image.src);
+  return `<figure class="fig"><img src="${src}" alt="${esc(image.caption || slide.title)}"><figcaption><b>Fig. ${slide.figure || ''}</b> ${cite(image.caption || '')}<span>${esc(image.credit || '')}</span></figcaption></figure>`;
+}
+
 function chartHtml(chart) {
   const values = chart.series[0].values;
   const top = Math.max(...values) || 1;
@@ -419,6 +432,7 @@ function slideHtml(slide, index, total) {
   else if (slide.type === 'title') body = `<div class="body cover"><div><h1>${esc(deck.title)}</h1>${deck.subtitle ? `<div class="latin">${esc(deck.subtitle)}</div>` : ''}<hr class="thick"><div class="by">${esc([deck.author, deck.date].filter(Boolean).join(' · '))}</div></div></div>`;
   else if (slide.type === 'number') body = `<div class="body figure"><h2>${cite(slide.title)}</h2><div><div class="value">${esc(slide.value)}<i>${esc(slide.unit || '')}</i></div><p class="caption">${cite(slide.label || '')}</p></div></div>`;
   else if (slide.type === 'sources') body = `<div class="body claim" style="grid-template-columns:1fr;gap:24px"><h2>Sources</h2><ol class="sources">${order.map(id => `<li>${esc(deck.sources[id])}</li>`).join('')}</ol></div>`;
+  else if (slide.image) body = `<div class="body claim"><div><h2>${cite(slide.title)}</h2>${paras}</div>${figureHtml(slide)}</div>`;
   else body = `<div class="body claim"><h2>${cite(slide.title)}</h2>${slide.chart ? `<div>${chartHtml(slide.chart)}${paras}</div>` : paras}</div>`;
   const folio = topicPage ? (slide.section || 'Plate') : `${String(index + 1).padStart(2, '0')}–${String(total).padStart(2, '0')}`;
   const head = `<div class="head"><span>/ ${esc(deck.kicker || 'Science')}</span><span>/ ${esc(deck.title)}</span><span>/ ${esc(folio)}</span></div>`;

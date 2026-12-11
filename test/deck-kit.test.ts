@@ -58,7 +58,7 @@ describe('science deck kit', () => {
   });
 
   test('builds a deck and one self-contained page per topic', async () => {
-    const { dir, code, report } = await build({ title: 'Heart', sources: { hall: 'Hall (2020). Physiology.' }, slides: [{ type: 'title' }, topic({ 'left.?ventricle': { label: 'Left ventricle' } }), { type: 'sources' }] });
+    const { dir, code, report } = await build({ title: 'Heart', pptx: false, sources: { hall: 'Hall (2020). Physiology.' }, slides: [{ type: 'title' }, topic({ 'left.?ventricle': { label: 'Left ventricle' } }), { type: 'sources' }] });
     try {
       expect(report.problems).toEqual([]);
       expect(code).toBe(0);
@@ -73,16 +73,28 @@ describe('science deck kit', () => {
   });
 
   test('reports unsourced numbers, unknown sources and part names the model does not have', async () => {
-    const { dir, code, report } = await build({ title: 'Heart', sources: {}, slides: [{ type: 'claim', title: 'It beats 100,000 times a day', points: ['see [nobody]'] }, topic({ 'mitral': {} })] });
+    const { dir, code, report } = await build({ title: 'Heart', sources: {}, slides: [{ type: 'claim', title: 'It beats 100,000 times a day', points: ['see [nobody]'], image: { src: 'models/heart.glb' } }, topic({ 'mitral': {} })] });
     try {
       expect(code).toBe(1);
       expect(report.problems.join('\n')).toContain('slide 1: number without a source');
       expect(report.problems.join('\n')).toContain("part pattern 'mitral' matches no mesh; names: Left_Ventricle, Aorta");
       expect(report.problems).toContain('unknown source [nobody]');
       expect(report.problems).toContain('no sources slide');
+      expect(report.problems).toContain('slide 1: image has no credit (author, license, source)');
       expect(report.problems.join('\n')).not.toContain('predict');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  test.if(Boolean(Bun.which('uv')))('writes the same deck as an editable PowerPoint file', async () => {
+    const { dir, report } = await build({ title: 'Heart', sources: { hall: 'Hall (2020). Physiology.' }, slides: [{ type: 'title' }, { type: 'claim', title: 'Two pumps work side by side', points: ['The left one is stronger [hall]'], chart: { categories: ['Left', 'Right'], series: [{ name: 'mmHg', values: [120, 25] }], highlight: 0 } }, { type: 'sources' }] });
+    try {
+      expect(report.written).toContain('deck.pptx');
+      const read = Bun.spawnSync(['python3', '-c', 'import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);print(len([n for n in z.namelist() if n.startswith("ppt/slides/slide")]), any(n.startswith("ppt/charts/") for n in z.namelist()), "Two pumps work side by side" in z.read("ppt/slides/slide2.xml").decode())', join(dir, 'deck.pptx')]);
+      expect(read.stdout.toString().trim()).toBe('3 True True');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 120000);
 });

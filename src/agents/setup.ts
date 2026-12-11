@@ -8,6 +8,7 @@ import { looksVisionCapable } from '../core/models/vision.ts';
 import DECK_SKILL from './skills/decks/SKILL.md' with { type: 'text' };
 import DECK_BUILD from './skills/decks/build.py' with { type: 'text' };
 import DECK_TEMPLATE from './skills/decks/template.html' with { type: 'text' };
+import DECK_PPTX from './skills/decks/pptx_export.py' with { type: 'text' };
 
 export const AGENT_IDS = [
     'pi',
@@ -163,6 +164,7 @@ export async function installAgentIntegrations(
         results.push(await writeGeneratedFile(paths.piDeckSkill, DECK_SKILL, options, 'pi'));
         results.push(await writeGeneratedFile(join(dirname(paths.piDeckSkill), 'scripts', 'build.py'), DECK_BUILD, options, 'pi'));
         results.push(await writeGeneratedFile(join(dirname(paths.piDeckSkill), 'scripts', 'template.html'), DECK_TEMPLATE, options, 'pi'));
+        results.push(await writeGeneratedFile(join(dirname(paths.piDeckSkill), 'scripts', 'pptx_export.py'), DECK_PPTX, options, 'pi'));
         if (options.browserTools) {
             results.push(await updateJsonFile(paths.piMcp, options, 'pi', current => ({
                 ...current,

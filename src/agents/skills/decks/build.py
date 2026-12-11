@@ -4,8 +4,11 @@ import base64
 import json
 import os
 import re
+import shutil
 import struct
+import subprocess
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -190,6 +193,57 @@ def fetch(source, ident, name=None):
     print(json.dumps({"src": str(target), "credit": credit, "bytes": target.stat().st_size, "parts": len(set(names)), "names": sorted(set(names))[:120], **({"warning": hint} if hint else {})}, ensure_ascii=False))
 
 
+def plain_text(html):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", html or "")).strip()
+
+
+def wiki_files(api, params):
+    query = urllib.parse.urlencode({"action": "query", "format": "json", "prop": "imageinfo", "iiprop": "url|size|extmetadata|mime", "iiurlwidth": 1600, **params})
+    pages = json.loads(get(f"{api}?{query}", 5_000_000)).get("query", {}).get("pages", {})
+    found = []
+    for item in pages.values():
+        info = (item.get("imageinfo") or [{}])[0]
+        meta = info.get("extmetadata", {})
+        license_name = meta.get("LicenseShortName", {}).get("value", "")
+        junk = re.search(r"logo|icon|symbol|flag of|padlock|question book|edit-clear|wiki", item["title"], re.I)
+        if junk or (info.get("width") or 0) < 400 or not info.get("url") or not re.match(r"image/(png|jpeg|gif|svg|webp)", info.get("mime", "")) or "fair use" in license_name.lower() or not license_name:
+            continue
+        found.append({"title": item["title"].removeprefix("File:"), "url": info.get("thumburl") or info["url"], "size": f"{info.get('width')}x{info.get('height')}",
+                      "credit": f"{plain_text(meta.get('Artist', {}).get('value')) or 'Unknown author'}, {license_name}, via Wikimedia Commons ({info.get('descriptionurl', '')})"})
+    return found
+
+
+def search_images(source, query):
+    if source == "wikipedia":
+        return wiki_files("https://en.wikipedia.org/w/api.php", {"generator": "images", "titles": query, "gimlimit": 40})
+    if source == "commons":
+        return wiki_files("https://commons.wikimedia.org/w/api.php", {"generator": "search", "gsrnamespace": 6, "gsrsearch": query, "gsrlimit": 12})
+    if source == "nasa":
+        items = json.loads(get("https://images-api.nasa.gov/search?" + urllib.parse.urlencode({"q": query, "media_type": "image"}), 10_000_000))["collection"]["items"][:12]
+        return [{"title": i["data"][0]["title"], "url": i["links"][0]["href"].replace("~thumb.", "~large."), "size": "large",
+                 "credit": f"{i['data'][0].get('secondary_creator') or i['data'][0].get('center') or 'NASA'}, NASA, public domain (images.nasa.gov/details/{i['data'][0]['nasa_id']})"}
+                for i in items if i.get("links")]
+    if source == "openverse":
+        items = json.loads(get("https://api.openverse.org/v1/images/?" + urllib.parse.urlencode({"q": query, "page_size": 12, "license": "cc0,pdm,by,by-sa"}), 5_000_000))["results"]
+        return [{"title": i.get("title") or "", "url": i["url"], "size": f"{i.get('width')}x{i.get('height')}",
+                 "credit": f"{i.get('creator') or 'Unknown author'}, {i['license'].upper()} {i.get('license_version') or ''}, via {i.get('source')} ({i.get('foreign_landing_url')})"} for i in items]
+    raise SystemExit("Image sources: wikipedia <article title>, commons <words>, nasa <words>, openverse <words>")
+
+
+def save_image(url, name):
+    if not url.startswith("https://"):
+        raise SystemExit("Only https URLs")
+    data = get(url, 20_000_000)
+    kind = next((ext for magic, ext in [(b"\x89PNG", ".png"), (b"\xff\xd8", ".jpg"), (b"GIF8", ".gif"), (b"RIFF", ".webp"), (b"<?xml", ".svg"), (b"<svg", ".svg")] if data.startswith(magic)), None)
+    if not kind:
+        raise SystemExit("Not an image")
+    folder = Path("images")
+    folder.mkdir(exist_ok=True)
+    target = folder / f"{slug(name)}{kind}"
+    target.write_bytes(data)
+    print(json.dumps({"src": str(target), "kb": len(data) // 1024}))
+
+
 def cite_ids(value):
     if isinstance(value, str):
         return CITE.findall(value)
@@ -217,6 +271,12 @@ def check(deck, base):
         for text in [title, *points, slide.get("label", "")]:
             if NUMBER.search(CITE.sub("", text)) and not CITE.search(text) and slide.get("type") != "title" and not slide.get("cite"):
                 problems.append(f"{where}: number without a source: {text[:60]}")
+        image = slide.get("image")
+        if image:
+            if not (base / image.get("src", "")).is_file():
+                problems.append(f"{where}: image file not found: {image.get('src')}")
+            if not image.get("credit"):
+                problems.append(f"{where}: image has no credit (author, license, source)")
         model = slide.get("model")
         if model:
             path = base / model.get("src", "")
@@ -262,6 +322,20 @@ def page(deck, mode, base, models):
     return html.replace("__DECK__", data)
 
 
+def export_pptx(deck, base):
+    script = HERE / "pptx_export.py"
+    if subprocess.run([sys.executable, "-c", "import pptx"], capture_output=True).returncode == 0:
+        command = [sys.executable, str(script), str(base)]
+    elif shutil.which("uv"):
+        command = ["uv", "run", "--quiet", "--with", "python-pptx", "python3", str(script), str(base)]
+    else:
+        return "deck.pptx was not written: install python-pptx or uv"
+    run = subprocess.run(command, input=json.dumps(deck), capture_output=True, text=True, timeout=600)
+    if run.returncode:
+        return "deck.pptx failed: " + (run.stderr.strip().splitlines() or ["unknown error"])[-1]
+    return None
+
+
 def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "topic"
 
@@ -276,6 +350,11 @@ def build(spec):
         if ident in deck.get("sources", {}) and ident not in order:
             order.append(ident)
     deck["citeOrder"] = order
+    figures = 0
+    for slide in deck.get("slides", []):
+        if slide.get("image") and not slide.get("model"):
+            figures += 1
+            slide["figure"] = figures
     topics = base / "topics"
     written = []
     sources_slide = {"type": "sources"}
@@ -291,9 +370,15 @@ def build(spec):
         topics.mkdir(exist_ok=True)
         (topics / name).write_text(page(topic, "topic", base, [slide["model"]["src"]]))
         written.append(f"topics/{name}")
-    models = sorted({s["model"]["src"] for s in deck["slides"] if s.get("model")})
+    models = sorted({s["model"]["src"] for s in deck["slides"] if s.get("model")} | {s["image"]["src"] for s in deck["slides"] if s.get("image")})
     (base / "deck.html").write_text(page(deck, "deck", base, models))
     written.insert(0, "deck.html")
+    if deck.get("pptx", True):
+        failure = export_pptx(deck, base)
+        if failure:
+            problems.append(failure)
+        else:
+            written.append("deck.pptx")
     size = sum((base / w).stat().st_size for w in written)
     print(json.dumps({"written": written, "kb": size // 1024, "problems": problems}, ensure_ascii=False, indent=1))
     return 1 if problems else 0
@@ -303,12 +388,18 @@ def main(args):
     if len(args) >= 3 and args[0] == "fetch":
         fetch(args[1], args[2], args[3] if len(args) > 3 else None)
         return 0
+    if len(args) == 3 and args[0] == "images":
+        print(json.dumps(search_images(args[1], args[2]), ensure_ascii=False, indent=1))
+        return 0
+    if len(args) == 3 and args[0] == "image":
+        save_image(args[1], args[2])
+        return 0
     if len(args) == 2 and args[0] == "parts":
         print("\n".join(part_names(args[1])))
         return 0
     if len(args) == 2 and args[0] == "build":
         return build(args[1])
-    print(__doc__ + "\n\n  build.py fetch nih|pdb|url <id> [name]\n  build.py parts <model>\n  build.py build deck.json")
+    print(__doc__ + "\n\n  build.py fetch nih|pdb|url <id> [name]\n  build.py parts <model>\n  build.py images wikipedia|commons|nasa|openverse <query>\n  build.py image <https-url> <name>\n  build.py build deck.json")
     return 2
 
 

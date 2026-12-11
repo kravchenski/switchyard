@@ -38,6 +38,7 @@ describe('agent integration setup', () => {
             expect(skill).toContain('build.py');
             expect(await readFile(join(pi, 'skills', 'switchyard-decks', 'scripts', 'build.py'), 'utf8')).toStartWith('#!/usr/bin/env python3');
             expect(await readFile(join(pi, 'skills', 'switchyard-decks', 'scripts', 'template.html'), 'utf8')).toContain('GLTFLoader');
+            expect(await readFile(join(pi, 'skills', 'switchyard-decks', 'scripts', 'pptx_export.py'), 'utf8')).toContain('python3 pptx_export.py');
         } finally {
             await rm(home, { recursive: true, force: true });
         }

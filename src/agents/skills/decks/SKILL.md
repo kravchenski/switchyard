@@ -39,7 +39,18 @@ Use the most detailed model with separate named parts, in this order:
 
 `fetch` prints the file, its credit line and the names of its parts. Use those names in `parts`. When it warns that the model has one part, take a segmented source instead: a tour cannot highlight structures on a single mesh. For BodyParts3D models set `"palette": "anatomy"` (arteries red, veins blue, valves pale, muscle pink). Always copy the credit into the model's `credit`.
 
-## 4. deck.json
+## 4. Find pictures for every slide that shows a thing
+
+Search open sources with `build.py images <source> "<query>"`. It lists free-licensed pictures with their size and a credit line (author, license, source page):
+
+- `wikipedia "Heart"`: the pictures in that English Wikipedia article. Start here.
+- `commons "Gray heart"`: Wikimedia Commons search. Gray's Anatomy plates, old engravings and scientific diagrams fit the atlas look best.
+- `nasa "mars rover"`: NASA images, public domain.
+- `openverse "human heart"`: CC0, CC BY and CC BY-SA pictures from Flickr, museums and other sites.
+
+Pick the largest picture that shows exactly what the slide says, then `build.py image <url> <name>` saves it to `images/`. Put it on a `claim` slide or a `topic` slide as `"image": {"src": "images/<name>.png", "caption": "…", "credit": "<the credit line, unchanged>"}`. Write the caption from the file's own title and description, never from a guess about what the picture shows. A topic slide's picture stands in for the 3D model in `deck.pptx`. Never use a picture without a credit line.
+
+## 5. deck.json
 
 ```json
 {
@@ -72,13 +83,13 @@ Use the most detailed model with separate named parts, in this order:
 - Let the audience predict before they see: at least one step has `"predict": {"question": "Which valve opens first?", "options": ["Mitral", "Aortic"], "answer": 0}`. Its text and highlight show only after an answer, with the right option marked.
 - Points on `claim` slides appear one at a time as the presenter advances, so write them in the order you will say them.
 
-## 5. Build and check
+## 6. Build and check
 
 ```bash
 python3 ~/.pi/agent/skills/switchyard-decks/scripts/build.py build deck.json
 ```
 
-The build prints `problems`: numbers without a source, part patterns that match nothing, missing credits, overlong text. Fix them and build again until the list is empty. Read only that output. Do not read the HTML back.
+The build also writes `deck.pptx`, the same deck as an editable PowerPoint file with native charts and the pictures; it needs python-pptx or uv. Save a screenshot of a topic page as `topics/NN.png` (NN is the slide number) before building to use it as that slide's picture in `deck.pptx`. The build prints `problems`: numbers without a source, part patterns that match nothing, missing credits, overlong text. Fix them and build again until the list is empty. Read only that output. Do not read the HTML back.
 
 Then look at the result once: open `deck.html` and one topic page with `switchyard-browser`, take a screenshot at desktop size and one at 390 px wide, and zoom into the plate. Check that the model is visible and labelled, and that no label covers the model or another label. Report the file paths, the slide titles and the model credits.
 
