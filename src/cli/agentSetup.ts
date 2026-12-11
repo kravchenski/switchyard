@@ -52,9 +52,11 @@ const FALLBACK_MODELS = [
     'deepseek-reasoner',
     'deepseek-expert',
     'deepseek-search',
-    'deepseek-ai/deepseek-v4.1-flash',
-    'moonshotai/kimi-k3',
-    'z-ai/glm-5.3',
+    'moonshotai/kimi-k3.1-pro',
+    'z-ai/glm-5.3-flash',
+    'minimaxai/minimax-m3.1-flash',
+    'nvidia/nemotron-3-ultra-550b-a55b',
+    'mistralai/mistral-large-4-1t-a52b',
 ];
 const CODEX_CONTEXT_WINDOW = 131072;
 const CODEX_AUTO_COMPACT_TOKEN_LIMIT = 98304;

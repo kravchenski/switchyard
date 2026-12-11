@@ -76,10 +76,10 @@ describe('providers with several keys', () => {
     const fetchFn = (async (_url: string, init: RequestInit = {}) => {
       const key = String((init.headers as Record<string, string>).Authorization).replace('Bearer ', '');
       used.push(key);
-      return key === 'bad' ? new Response('no', { status: 401 }) : Response.json({ data: [{ id: 'llama' }] });
+      return key === 'bad' ? new Response('no', { status: 401 }) : Response.json({ data: [{ id: 'glm-5.3' }] });
     }) as unknown as typeof fetch;
     const provider = createApiProvider(apiKeyProvider('groq')!, { env: { GROQ_API_KEY: 'bad,good' }, fetch: fetchFn });
-    expect(await provider.listModels()).toEqual(['groq/llama']);
+    expect(await provider.listModels()).toEqual(['groq/glm-5.3']);
     expect(used).toEqual(['bad', 'good']);
   });
 

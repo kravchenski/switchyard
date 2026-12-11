@@ -240,9 +240,10 @@ Everything here has a free tier or works through your own signed-in web account.
 | **NVIDIA** | every chat model your key can use (`nvidia/*`, `deepseek-ai/*`, `moonshotai/*`, `meta/*`, …) | `NVIDIA_API_KEY` |
 | **OpenRouter** | free models, `openrouter/<model>:free` | `OPENROUTER_API_KEY` |
 | **Groq, Gemini, Cerebras, Mistral, SambaNova** | free-tier chat models, `groq/<model>`, `gemini/<model>`, … | `<PROVIDER>_API_KEY` |
-| **GitHub Models, Hugging Face, Zhipu BigModel, Cohere, Aion Labs, LLM7.io** | free-tier models under their prefix | `<PROVIDER>_API_KEY` |
-| **Z.AI, Ollama Cloud, OpenCode Zen** | free flash GLM, Ollama Cloud models, free Zen models | `<PROVIDER>_API_KEY` |
-| **Cloudflare Workers AI** | `cloudflare/@cf/<model>`, 10,000 free neurons a day | `CLOUDFLARE_API_KEY` + `CLOUDFLARE_ACCOUNT_ID` |
+| **Hugging Face, Cohere, Aion Labs, LLM7.io** | free-tier flagship models under their prefix | `<PROVIDER>_API_KEY` |
+| **Z.AI, Zhipu BigModel** | paid GLM-5 flagships (`zai/glm-5.3`, `bigmodel/glm-5.3-flash`, …); off in `auto` until enabled | `<PROVIDER>_API_KEY` |
+| **Ollama Cloud, OpenCode Zen** | Ollama Cloud models, free Zen models | `<PROVIDER>_API_KEY` |
+| **Cloudflare Workers AI** | GLM-5 and DeepSeek V4 flagships, `cloudflare/@cf/<model>`; they need paid Workers AI billing, so the provider is off in `auto` until enabled | `CLOUDFLARE_API_KEY` + `CLOUDFLARE_ACCOUNT_ID` |
 | **Kilo Gateway, OVHcloud AI Endpoints** | free models; work even without a key | optional key |
 | **AIHubMix, AshnaAI, NaraRouter** | `aihubmix/<model>-free`, `ashna/<model>`, `nararouter/<model>`; AshnaAI and NaraRouter are off in `auto` until enabled, and AshnaAI's API needs a paid plan | `<PROVIDER>_API_KEY` |
 | **Token Harbor** | free models only, `tokenharbor/<model>:free` | `TOKENHARBOR_API_KEY` |
