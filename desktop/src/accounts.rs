@@ -347,8 +347,8 @@ mod tests {
         assert!(output.contains("args:add nvidia --api-key"));
         assert!(!output.lines().next().unwrap().contains("s3cret"));
         assert!(output.contains("stdin:s3cret"));
-        let output = cli.sign_in_with_token("arena-chat", " base64-abc ").unwrap();
-        assert!(output.contains("args:token arena-chat"));
+        let output = cli.sign_in_with_token("kimi-chat", " base64-abc ").unwrap();
+        assert!(output.contains("args:token kimi-chat"));
         assert!(output.contains("stdin:base64-abc"));
         assert_eq!(cli.sign_in_with_token("deepseek", " "), Err("Paste the token".into()));
         std::fs::remove_dir_all(root).unwrap();

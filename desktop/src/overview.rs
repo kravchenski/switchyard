@@ -83,7 +83,6 @@ pub fn display_name(id: &str) -> &str {
         "deepseek" => "DeepSeek Chat",
         "glm-chat" => "GLM Chat",
         "kimi-chat" => "Kimi Chat",
-        "arena-chat" => "Arena Chat",
         "nvidia" => "NVIDIA",
         "openrouter" => "OpenRouter",
         "groq" => "Groq",
@@ -113,7 +112,6 @@ pub fn token_location(id: &str) -> &str {
         "qwen-chat" => "Local Storage > https://chat.qwen.ai and copy \"token\"",
         "glm-chat" => "Local Storage > https://chat.z.ai and copy \"token\"",
         "kimi-chat" => "Local Storage > https://www.kimi.ai and copy \"refresh_token\"",
-        "arena-chat" => "Cookies > https://arena.ai and copy \"arena-auth-prod-v1.0\" (paste \"arena-auth-prod-v1.1\", if any, right after it)",
         "deepseek" => "Local Storage > https://chat.deepseek.com and copy \"userToken\"",
         _ => "Local Storage of the chat site and copy its sign-in token",
     }

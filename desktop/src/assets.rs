@@ -9,14 +9,13 @@ icon_assets!(AppIcons, [
 
 pub struct AppAssets;
 
-const LOGOS: [(&str, &[u8]); 25] = [
+const LOGOS: [(&str, &[u8]); 24] = [
     ("logos/switchyard.svg", include_bytes!("../assets/logos/switchyard.svg")),
     ("logos/qwen.svg", include_bytes!("../assets/logos/qwen.svg")),
     ("logos/qwen-chat.svg", include_bytes!("../assets/logos/qwen.svg")),
     ("logos/deepseek.svg", include_bytes!("../assets/logos/deepseek.svg")),
     ("logos/glm-chat.svg", include_bytes!("../assets/logos/glm-chat.svg")),
     ("logos/kimi-chat.svg", include_bytes!("../assets/logos/kimi-chat.svg")),
-    ("logos/arena-chat.svg", include_bytes!("../assets/logos/arena-chat.svg")),
     ("logos/github-models.svg", include_bytes!("../assets/logos/github-models.svg")),
     ("logos/huggingface.svg", include_bytes!("../assets/logos/huggingface.svg")),
     ("logos/bigmodel.svg", include_bytes!("../assets/logos/bigmodel.svg")),
@@ -90,7 +89,7 @@ mod tests {
 
     #[test]
     fn serves_a_logo_for_every_provider() {
-        for provider in ["qwen", "qwen-chat", "deepseek", "glm-chat", "kimi-chat", "arena-chat", "nvidia", "google", "openrouter", "groq", "gemini", "cerebras", "mistral", "sambanova", "github-models", "huggingface", "bigmodel", "cohere", "aion", "zai", "ollama-cloud", "opencode-zen", "kilo", "cloudflare"] {
+        for provider in ["qwen", "qwen-chat", "deepseek", "glm-chat", "kimi-chat", "nvidia", "google", "openrouter", "groq", "gemini", "cerebras", "mistral", "sambanova", "github-models", "huggingface", "bigmodel", "cohere", "aion", "zai", "ollama-cloud", "opencode-zen", "kilo", "cloudflare"] {
             let path = logo_path(provider).unwrap();
             let bytes = AppAssets.load(path).unwrap().unwrap();
             assert!(std::str::from_utf8(&bytes).unwrap().contains("width=\"64\""), "{path}");
