@@ -33,6 +33,13 @@ function isApiChatModel(model: string) {
   return !NON_CHAT_API_MODEL.test(model);
 }
 
+const ZAI_FREE_MODELS = ['glm-4.7-flash', 'glm-4.6v-flash', 'glm-4.5-flash'];
+const BIGMODEL_FREE_MODELS = [...ZAI_FREE_MODELS, 'glm-4.1v-thinking-flash', 'glm-4-flash-250414', 'glm-4-flash', 'glm-z1-flash'];
+
+function freeModelFilter(free: string[]) {
+  return (model: string) => free.includes(model.toLowerCase());
+}
+
 const NVIDIA_PROVIDER: ApiProviderDefinition = {
   id: 'nvidia',
   label: 'NVIDIA',
@@ -144,8 +151,8 @@ export const FREE_API_PROVIDERS: ApiProviderDefinition[] = [
     apiKeyEnv: 'BIGMODEL_API_KEY',
     keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
     namespace: true,
-    modelFilter: model => /flash/i.test(model) && isApiChatModel(model),
-    config: { models: ['bigmodel/glm-4-flash'] },
+    modelFilter: freeModelFilter(BIGMODEL_FREE_MODELS),
+    config: { models: ['bigmodel/glm-4.7-flash'] },
   },
   {
     id: 'cohere',
@@ -191,7 +198,7 @@ export const FREE_API_PROVIDERS: ApiProviderDefinition[] = [
     apiKeyEnv: 'ZAI_API_KEY',
     keyUrl: 'https://z.ai/manage-apikey/apikey-list',
     namespace: true,
-    modelFilter: model => /flash/i.test(model) && isApiChatModel(model),
+    modelFilter: freeModelFilter(ZAI_FREE_MODELS),
     config: { models: ['zai/glm-4.7-flash'] },
   },
   {

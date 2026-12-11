@@ -159,9 +159,9 @@ describe('more free providers', () => {
   });
 
   test('BigModel keeps only its free flash models', async () => {
-    const { fetchFn } = upstream(['glm-4-flash', 'glm-4.6', 'glm-4.5-flash', 'embedding-3']);
+    const { fetchFn } = upstream(['glm-4-flash-250414', 'glm-4.6', 'glm-4.5-flash', 'GLM-4.7-Flash', 'glm-5.3-flash', 'glm-5.3-flashx', 'embedding-3']);
     const provider = createApiProvider(definition('bigmodel'), { env: { BIGMODEL_API_KEY: 'k' }, fetch: fetchFn });
-    expect(await provider.listModels()).toEqual(['bigmodel/glm-4-flash', 'bigmodel/glm-4.5-flash']);
+    expect(await provider.listModels()).toEqual(['bigmodel/glm-4-flash-250414', 'bigmodel/glm-4.5-flash', 'bigmodel/GLM-4.7-Flash']);
   });
 
   test('shows a provider with an optional key as connected in the overview', () => {
@@ -182,8 +182,8 @@ describe('more free providers', () => {
   test('OpenCode Zen and Z.AI keep only their free models', async () => {
     const zen = createApiProvider(definition('opencode-zen'), { env: { OPENCODE_ZEN_API_KEY: 'k' }, fetch: upstream(['deepseek-v4-flash-free', 'claude-opus-5', 'big-pickle']).fetchFn });
     expect(await zen.listModels()).toEqual(['opencode-zen/deepseek-v4-flash-free']);
-    const zai = createApiProvider(definition('zai'), { env: { ZAI_API_KEY: 'k' }, fetch: upstream(['glm-4.7-flash', 'glm-5.3', 'glm-5.3-flash']).fetchFn });
-    expect(await zai.listModels()).toEqual(['zai/glm-4.7-flash', 'zai/glm-5.3-flash']);
+    const zai = createApiProvider(definition('zai'), { env: { ZAI_API_KEY: 'k' }, fetch: upstream(['glm-4.7-flash', 'glm-5.3', 'glm-5.3-flash', 'glm-5.3-flashx', 'glm-4.6v-flash']).fetchFn });
+    expect(await zai.listModels()).toEqual(['zai/glm-4.7-flash', 'zai/glm-4.6v-flash']);
   });
 
   test('Cloudflare puts the Account ID from the saved key or the environment into the URL', async () => {
