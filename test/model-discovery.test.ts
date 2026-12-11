@@ -58,21 +58,22 @@ describe('model availability', () => {
     expect(availability.list()).toEqual([]);
   });
 
-  test('NVIDIA lists every chat model upstream returns and supports them', async () => {
+  test('NVIDIA lists the flagship chat models upstream returns and supports them', async () => {
     const provider = createNvidiaProvider({
       env: { NVIDIA_API_KEY: 'k' },
-      fetch: modelsFetch(['meta/llama-4-maverick', 'mistralai/mistral-large-3', 'nvidia/nv-embed-v2', 'z-ai/glm-5.3']),
+      fetch: modelsFetch(['meta/llama-4-maverick', 'mistralai/mistral-large-4-1t-a52b', 'nvidia/nv-embed-v2', 'z-ai/glm-5.3']),
     });
+    expect(provider.supports('mistralai/mistral-large-4-1t-a52b')).toBeFalse();
+    expect(await provider.listModels()).toEqual(['mistralai/mistral-large-4-1t-a52b', 'z-ai/glm-5.3']);
+    expect(provider.supports('mistralai/mistral-large-4-1t-a52b')).toBeTrue();
     expect(provider.supports('meta/llama-4-maverick')).toBeFalse();
-    expect(await provider.listModels()).toEqual(['meta/llama-4-maverick', 'mistralai/mistral-large-3', 'z-ai/glm-5.3']);
-    expect(provider.supports('meta/llama-4-maverick')).toBeTrue();
     expect(provider.supports('nvidia/nv-embed-v2')).toBeTrue();
     expect(provider.supports('google/unlisted')).toBeFalse();
   });
 
   test('NVIDIA keeps fallback models and prefixes when discovery fails', async () => {
     const provider = createNvidiaProvider({ env: { NVIDIA_API_KEY: 'k' }, fetch: modelsFetch([], false) });
-    expect(await provider.listModels()).toEqual(['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.3-flash']);
+    expect(await provider.listModels()).toEqual(['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.3-flash', 'minimaxai/minimax-m3.1-flash', 'nvidia/nemotron-3-ultra-550b-a55b', 'mistralai/mistral-large-4-1t-a52b']);
     expect(provider.supports('meta/llama-4-maverick')).toBeFalse();
     expect(provider.supports('deepseek-ai/deepseek-v4.1-flash')).toBeTrue();
   });

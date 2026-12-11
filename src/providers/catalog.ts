@@ -1,4 +1,5 @@
 import { savedApiKeys, type CredentialSource } from '../core/accounts/credential-store.ts';
+import { isFlagshipModel } from '../core/models/strength.ts';
 import { ProviderError, upstreamError } from '../core/providers/errors.ts';
 import { OpenAICompatibleProvider, type OpenAICompatibleConfig } from './openai-compatible.ts';
 
@@ -49,7 +50,7 @@ const NVIDIA_PROVIDER: ApiProviderDefinition = {
   modelFilter: isNvidiaChatModel,
   config: {
     prefixes: ['deepseek-ai/', 'nvidia/', 'moonshotai/', 'minimaxai/', 'z-ai/'],
-    models: ['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.3-flash'],
+    models: ['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.3-flash', 'minimaxai/minimax-m3.1-flash', 'nvidia/nemotron-3-ultra-550b-a55b', 'mistralai/mistral-large-4-1t-a52b'],
     acceptListedModels: true,
     extraBody: { temperature: 1, top_p: 0.95, max_tokens: 8192 },
     capabilities: { reasoning: true },
@@ -348,6 +349,15 @@ export function verifyNvidiaKey(apiKey: string, fetchFn: typeof fetch = fetch) {
   return verifyProviderKey(NVIDIA_PROVIDER, apiKey, fetchFn);
 }
 
+function flagshipOnly(definition: ApiProviderDefinition): Partial<OpenAICompatibleConfig> {
+  if (definition.custom) return definition.modelFilter ? { modelFilter: definition.modelFilter } : {};
+  const own = definition.modelFilter;
+  return {
+    modelFilter: (model, entry) => isFlagshipModel(model) && (own?.(model, entry) ?? true),
+    models: (definition.config?.models ?? []).filter(isFlagshipModel),
+  };
+}
+
 export function createApiProvider(definition: ApiProviderDefinition, overrides: Overrides = {}, credentials?: CredentialSource) {
   const savedKey = credentials ? savedKeyReader(credentials, definition.id) : undefined;
   return new OpenAICompatibleProvider({
@@ -363,13 +373,13 @@ export function createApiProvider(definition: ApiProviderDefinition, overrides: 
     nativeTools: true,
     accountHint: `or run: bun run account add ${definition.id} --api-key`,
     ...(definition.namespace ? { namespace: definition.id } : {}),
-    ...(definition.modelFilter ? { modelFilter: definition.modelFilter } : {}),
     ...(definition.normalizeModel ? { normalizeModel: definition.normalizeModel } : {}),
     ...(definition.keyOptional ? { optionalKey: true } : {}),
     ...(definition.modelsUrl ? { modelsUrl: definition.modelsUrl } : {}),
     ...(definition.headers ? { headers: definition.headers } : {}),
     ...(definition.account ? { endpoint: (apiKey: string | undefined) => accountEndpoint(definition, apiKey ?? '', overrides.env ?? process.env) } : {}),
     ...definition.config,
+    ...flagshipOnly(definition),
     ...(savedKey ? { savedKeys: savedKey } : {}),
     ...overrides,
   });
