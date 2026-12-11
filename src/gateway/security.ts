@@ -49,6 +49,12 @@ export function isLoopbackAddress(address: string | undefined) {
     return ip === '::1' || /^127(\.\d{1,3}){3}$/.test(ip);
 }
 
+export function isLocalPeer(server: unknown, request: Request) {
+    if (!server || typeof server !== 'object' || !('requestIP' in server) || typeof server.requestIP !== 'function') return true;
+    const peer: unknown = server.requestIP(request);
+    return isLoopbackAddress(peer && typeof peer === 'object' && 'address' in peer && typeof peer.address === 'string' ? peer.address : undefined);
+}
+
 /** Parses a comma-separated origin list; "none" turns it off. */
 export function parseOrigins(value: string | undefined): ReadonlySet<string> {
     const origins = (value ?? '').split(',').map(origin => origin.trim().toLowerCase().replace(/\/+$/, '')).filter(Boolean);

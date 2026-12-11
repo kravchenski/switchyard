@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { bearerToken, isForwardableResponseHeader, isLocalRequest, isLoopbackAddress, parseOrigins, tokenMatches } from '../src/gateway/security.ts';
+import { bearerToken, isForwardableResponseHeader, isLocalPeer, isLocalRequest, isLoopbackAddress, parseOrigins, tokenMatches } from '../src/gateway/security.ts';
 
 describe('security boundaries', () => {
     test('protects the gateway with timing-safe bearer checks', () => {
@@ -85,5 +85,17 @@ describe('isLoopbackAddress', () => {
   test('accepts only addresses on this machine', () => {
     for (const address of ['127.0.0.1', '127.1.2.3', '::1', '::ffff:127.0.0.1']) expect(isLoopbackAddress(address)).toBe(true);
     for (const address of ['192.168.1.20', '10.0.0.5', '::ffff:10.0.0.5', '0.0.0.0', '', undefined]) expect(isLoopbackAddress(address)).toBe(false);
+  });
+});
+
+describe('isLocalPeer', () => {
+  const request = new Request('http://localhost/v1/models', { headers: { host: 'localhost' } });
+  const from = (address: string) => ({ requestIP: () => ({ address }) });
+  test('trusts the connection address, not the Host header', () => {
+    expect(isLocalPeer(from('127.0.0.1'), request)).toBe(true);
+    expect(isLocalPeer(from('192.168.1.20'), request)).toBe(false);
+  });
+  test('trusts calls made inside the process, which have no connection', () => {
+    expect(isLocalPeer(undefined, request)).toBe(true);
   });
 });
