@@ -62,9 +62,10 @@ Figtree for the interface, JetBrains Mono for addresses, times and latency.
 ## Components
 
 - **Nav item.** Icon and label. Selected: a white pill with a small shadow, semibold text and a blue icon.
-- **Gateway card.** Bottom of the sidebar: status dot, status line and the address, click to copy.
+- **Gateway card.** Bottom of the sidebar: status dot, status line, the address (click to copy) and the Run or Stop button. Home hides the button because its hero has it.
 - **Hero.** Home only: a 64 round icon, the gateway state in plain words, the address pill and the Run or Stop button.
-- **Provider tile.** Logo in a white rounded square, a status pill top right, the name and one line of detail. The grid fills each row: tile width comes from the window width.
+- **Page header.** Title only, no global actions. A provider page adds a back link, a 56 logo, its status pill with one line of detail, and its own actions on the right.
+- **Provider tile.** Connected: 88 tall, a 48 logo, the name with a green dot when ready and one line of detail; a pill only when something is wrong. To add: 72 tall, a 40 logo, the name, "Free API key" and a round plus. Tile width comes from the window width so every row is full.
 - **Stat tile.** A card per number, label above, value below.
 - **Pill.** Soft background, colored dot and text in the same hue.
 - **Button.** Primary is solid blue. Outline is a neutral soft fill. Danger is a red soft fill.

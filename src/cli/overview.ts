@@ -110,7 +110,7 @@ function collectRows(input: OverviewInput): Row[] {
         : `${total} API keys (${[environmentKeys ? `${environmentKeys} environment` : '', savedKeys ? `${savedKeys} saved` : ''].filter(Boolean).join(', ')}), rotated on limits`;
       rows.push({ id: provider.id, kind: 'api-key', state: 'connected', detail, ...url });
     } else if (provider.keyOptional) {
-      rows.push({ id: provider.id, kind: 'api-key', state: 'connected', detail: 'No key: anonymous limits; add a key for more', ...url });
+      rows.push({ id: provider.id, kind: 'api-key', state: 'connected', detail: 'Works without a key', ...url });
     } else if (registryError) {
       rows.push({ id: provider.id, kind: 'api-key', state: 'unknown', detail: `registry locked: ${registryError}`, fix: 'bun run account init', ...url });
     } else {

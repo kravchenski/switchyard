@@ -164,7 +164,7 @@ describe('more free providers', () => {
 
   test('shows a provider with an optional key as connected in the overview', () => {
     const rows = buildOverview({ env: {}, credentials: () => [], deepseekAccounts: () => [], accountStates: () => [], apiKeyProviders: API_KEY_PROVIDERS });
-    expect(rows.find(row => row.id === 'ovhcloud')).toMatchObject({ state: 'connected', detail: 'No key: anonymous limits; add a key for more' });
+    expect(rows.find(row => row.id === 'ovhcloud')).toMatchObject({ state: 'connected', detail: 'Works without a key' });
     expect(rows.find(row => row.id === 'cohere')).toMatchObject({ state: 'not-connected' });
   });
 

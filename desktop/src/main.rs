@@ -663,7 +663,8 @@ impl Shell {
                         shell.copy_url(cx);
                         cx.notify();
                     })),
-            );
+            )
+            .when(self.page != Page::Home, |this| this.child(self.render_gateway_toggle(cx).w_full().mt_2()));
         let on_provider_page = self.page == Page::Provider;
         div()
             .w(px(if self.compact { 212. } else { 244. }))
@@ -744,6 +745,7 @@ impl Shell {
 
     fn render_header(&self, cx: &mut Context<Self>) -> Div {
         let provider_page = self.page == Page::Provider;
+        let row = self.selected_row().filter(|_| provider_page);
         div()
             .flex()
             .items_end()
@@ -794,12 +796,20 @@ impl Shell {
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap_3()
-                                    .children(self.selected_provider.as_ref().filter(|_| provider_page).map(|id| provider_mark(id, 44.)))
-                                    .child(page_title(self.page_title())),
+                                    .gap_4()
+                                    .children(row.map(|row| provider_mark(&row.id, 56.)))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1p5()
+                                            .min_w_0()
+                                            .child(page_title(self.page_title()))
+                                            .children(row.map(|row| self.render_provider_subtitle(row))),
+                                    ),
                             ),
                     )
-                    .when(self.page != Page::Home, |this| this.child(self.render_gateway_toggle(cx))),
+                    .children(row.map(|row| self.render_provider_actions(row, cx))),
             )
     }
 
@@ -899,48 +909,8 @@ impl Shell {
 
     fn render_provider_settings(&self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(row) = self.selected_provider.as_ref().and_then(|id| self.overview.iter().find(|row| &row.id == id)).cloned() else {
-            return card().p_6().child(muted("Pick a provider in the sidebar.")).into_any_element();
+            return card().p_6().child(muted("Pick a provider on the Providers page.")).into_any_element();
         };
-        let live = self.live(&row.id);
-        let state = activity(&row, live);
-
-        let summary = div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .when(state != Activity::Active, |this| this.child(status_badge(state)))
-                    .child(muted(if state == Activity::NotConnected {
-                        "No API key yet. Get a free key from the provider and paste it below.".to_string()
-                    } else {
-                        detail(&row, live)
-                    })),
-            )
-            .children(row.custom.then(|| {
-                let id = row.id.clone();
-                button("provider-remove-custom", "Remove provider", Some(IconName::Trash), Tone::Danger, !self.busy).when(!self.busy, |this| {
-                    this.on_click(cx.listener(move |shell, _, _, cx| {
-                        let id = id.clone();
-                        shell.selected_provider = None;
-                        shell.page = Page::Providers;
-                        shell.run_key_command(cx, move |cli| cli.remove_custom(&id));
-                        cx.notify();
-                    }))
-                })
-            }))
-            .children(row.url.clone().filter(|_| row.kind == "api-key" && !row.custom).map(|url| {
-                button("provider-get-key", "Get API key", Some(IconName::ExternalLink), if state == Activity::NotConnected { Tone::Primary } else { Tone::Outline }, true)
-                    .on_click(cx.listener(move |shell, _, _, cx| {
-                        shell.open_link(&url);
-                        cx.notify();
-                    }))
-            }));
 
         let connection = div().p_5().flex().flex_col().gap_3().child(section_title("Connection"));
         let connection = match (row.kind.as_str(), row.url.clone()) {
@@ -1024,7 +994,6 @@ impl Shell {
             .flex()
             .flex_col()
             .gap_6()
-            .child(summary)
             .child(card().flex().flex_col().child(connection).child(routing))
             .child(self.render_provider_models(&row.id, row.auto, row.kind == "api-key", cx))
             .into_any_element()
@@ -1245,11 +1214,7 @@ impl Shell {
         let live = self.live(&row.id);
         let state = activity(row, live);
         let id = row.id.clone();
-        let badge = match state {
-            Activity::NotConnected => labeled_badge(Activity::NotConnected, "Add key"),
-            Activity::Active => labeled_badge(Activity::Active, "Ready"),
-            other => status_badge(other),
-        };
+        let badge = (!matches!(state, Activity::Active | Activity::NotConnected)).then(|| status_badge(state));
         let note = match state {
             Activity::NotConnected if row.kind == "api-key" => "Free API key".to_string(),
             _ => detail(row, live),
@@ -1258,22 +1223,32 @@ impl Shell {
             .id(SharedString::from(format!("tile-{}", row.id)))
             .w(px(self.tile_width))
             .flex_none()
-            .p_4()
+            .h(px(88.))
+            .px_4()
             .flex()
-            .flex_col()
-            .gap_4()
+            .items_center()
+            .gap_3()
             .cursor_pointer()
             .hover(|style| style.bg(col(SUBTLE)))
-            .child(div().flex().items_start().justify_between().gap_2().child(provider_mark(&row.id, 44.)).child(badge))
+            .child(provider_mark(&row.id, 48.))
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap_0p5()
-                    .min_w_0()
-                    .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(self.name_of(&row.id)))
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).truncate().child(self.name_of(&row.id)))
+                            .when(state == Activity::Active, |this| this.child(div().size(px(8.)).flex_none().rounded_full().bg(col(GREEN)))),
+                    )
                     .child(div().text_size(px(13.)).text_color(col(MUTED)).truncate().child(note)),
             )
+            .children(badge)
             .on_click(cx.listener(move |shell, _, _, cx| {
                 shell.selected_provider = Some(id.clone());
                 shell.page = Page::Provider;
@@ -1292,6 +1267,75 @@ impl Shell {
             None => (Activity::Unknown, "Saved".to_string()),
         };
         labeled_badge(activity, label)
+    }
+
+    fn selected_row(&self) -> Option<&ProviderOverview> {
+        let id = self.selected_provider.as_deref()?;
+        self.overview.iter().find(|row| row.id == id)
+    }
+
+    fn render_provider_subtitle(&self, row: &ProviderOverview) -> Div {
+        let live = self.live(&row.id);
+        let state = activity(row, live);
+        let text = if state == Activity::NotConnected { "No API key yet. Get a free key and paste it below.".to_string() } else { detail(row, live) };
+        div().flex().items_center().gap_2().child(status_badge(state)).child(muted(text))
+    }
+
+    fn render_provider_actions(&self, row: &ProviderOverview, cx: &mut Context<Self>) -> Div {
+        let state = activity(row, self.live(&row.id));
+        div()
+            .flex()
+            .gap_2()
+            .children(row.custom.then(|| {
+                let id = row.id.clone();
+                button("provider-remove-custom", "Remove provider", Some(IconName::Trash), Tone::Danger, !self.busy).when(!self.busy, |this| {
+                    this.on_click(cx.listener(move |shell, _, _, cx| {
+                        let id = id.clone();
+                        shell.selected_provider = None;
+                        shell.page = Page::Providers;
+                        shell.run_key_command(cx, move |cli| cli.remove_custom(&id));
+                        cx.notify();
+                    }))
+                })
+            }))
+            .children(row.url.clone().filter(|_| row.kind == "api-key" && !row.custom).map(|url| {
+                button("provider-get-key", "Get API key", Some(IconName::ExternalLink), if state == Activity::NotConnected { Tone::Primary } else { Tone::Outline }, true).on_click(cx.listener(move |shell, _, _, cx| {
+                    shell.open_link(&url);
+                    cx.notify();
+                }))
+            }))
+    }
+
+    fn available_tile(&self, row: &ProviderOverview, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = row.id.clone();
+        card()
+            .id(SharedString::from(format!("tile-{}", row.id)))
+            .w(px(self.tile_width))
+            .flex_none()
+            .h(px(72.))
+            .px_4()
+            .flex()
+            .items_center()
+            .gap_3()
+            .cursor_pointer()
+            .hover(|style| style.bg(col(SUBTLE)))
+            .child(provider_mark(&row.id, 40.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).truncate().child(self.name_of(&row.id)))
+                    .child(div().text_size(px(13.)).text_color(col(FAINT)).child(if row.kind == "api-key" { "Free API key" } else { "Sign in" })),
+            )
+            .child(icon_bubble(IconName::Plus, 28.))
+            .on_click(cx.listener(move |shell, _, _, cx| {
+                shell.selected_provider = Some(id.clone());
+                shell.page = Page::Provider;
+                shell.message = None;
+                cx.notify();
+            }))
     }
 
     fn render_secret_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -1340,11 +1384,10 @@ impl Shell {
         let mut ready = Vec::new();
         let mut available = Vec::new();
         for row in &self.overview {
-            let tile = self.provider_tile(row, cx);
             if activity(row, self.live(&row.id)) == Activity::NotConnected {
-                available.push(tile);
+                available.push(self.available_tile(row, cx));
             } else {
-                ready.push(tile);
+                ready.push(self.provider_tile(row, cx));
             }
         }
         let heading = |title: &'static str, note: String| {
