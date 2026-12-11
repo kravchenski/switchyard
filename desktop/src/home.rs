@@ -4,7 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::glyph::{bars, bitmap_dots, check_icon, copy_icon, dot_text, ease, fit_pitch, monogram, paint_dots, power_icon, scale_to_rows, Dot};
+use crate::glyph::{bars, bitmap_dots, check_icon, copy_icon, dot_text, ease, fit_pitch, grid_dots, half, monogram, paint_dots, power_icon, scale_to_rows, Dot};
 use crate::logos::Picture;
 use crate::overview::{activity, detail, Activity, ProviderOverview};
 use crate::pixel_logos::{brand_color, pixel_logo};
@@ -127,6 +127,13 @@ impl Shell {
 
     pub(crate) fn brand(&self, id: &str) -> Option<Rgba> {
         brand_color(id).filter(|_| !self.custom_logos.contains_key(id)).map(rgb)
+    }
+
+    pub(crate) fn mark(&self, id: &str, size: f32) -> Div {
+        let rows = self.logo_rows(id);
+        let color = self.brand(id).unwrap_or(col(TEXT));
+        let (side, dots) = if size < 24. { (18., grid_dots(&half(&rows), 12, 1.5, color)) } else { (24., bitmap_dots(&rows, 1., color)) };
+        div().size(px(side)).flex_none().child(paint_dots(side, side, dots))
     }
 
     pub(crate) fn logo_tile(&self, id: &str, size: f32) -> Div {
