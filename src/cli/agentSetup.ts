@@ -56,9 +56,8 @@ const FALLBACK_MODELS = [
     'kimi-chat',
     'arena-chat',
     'qwen-chat',
-    'deepseek-ai/deepseek-v4.1-flash',
-    'moonshotai/kimi-k3',
-    'z-ai/glm-5.3',
+    'moonshotai/kimi-k3.1-pro',
+    'z-ai/glm-5.3-flash',
 ];
 const CODEX_CONTEXT_WINDOW = 131072;
 const CODEX_AUTO_COMPACT_TOKEN_LIMIT = 98304;

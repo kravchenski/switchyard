@@ -49,7 +49,7 @@ const NVIDIA_PROVIDER: ApiProviderDefinition = {
   modelFilter: isNvidiaChatModel,
   config: {
     prefixes: ['deepseek-ai/', 'nvidia/', 'moonshotai/', 'minimaxai/', 'z-ai/'],
-    models: ['deepseek-ai/deepseek-v4.1-flash', 'moonshotai/kimi-k3', 'moonshotai/kimi-k2.6', 'z-ai/glm-5.3'],
+    models: ['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.3-flash'],
     acceptListedModels: true,
     extraBody: { temperature: 1, top_p: 0.95, max_tokens: 8192 },
     capabilities: { reasoning: true },

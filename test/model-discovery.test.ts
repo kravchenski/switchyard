@@ -72,7 +72,7 @@ describe('model availability', () => {
 
   test('NVIDIA keeps fallback models and prefixes when discovery fails', async () => {
     const provider = createNvidiaProvider({ env: { NVIDIA_API_KEY: 'k' }, fetch: modelsFetch([], false) });
-    expect(await provider.listModels()).toContain('moonshotai/kimi-k3');
+    expect(await provider.listModels()).toEqual(['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.3-flash']);
     expect(provider.supports('meta/llama-4-maverick')).toBeFalse();
     expect(provider.supports('deepseek-ai/deepseek-v4.1-flash')).toBeTrue();
   });

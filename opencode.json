@@ -22,10 +22,8 @@
         "deepseek-default": { "name": "DeepSeek Default", "family": "deepseek", "tool_call": true, "cost": { "input": 0, "output": 0 } },
         "deepseek-expert": { "name": "DeepSeek Expert", "family": "deepseek", "tool_call": true, "cost": { "input": 0, "output": 0 } },
         "deepseek-search": { "name": "DeepSeek Search", "family": "deepseek", "tool_call": true, "cost": { "input": 0, "output": 0 } },
-        "moonshotai/kimi-k3": { "name": "Kimi K3 (NVIDIA)", "family": "kimi", "tool_call": true, "cost": { "input": 0, "output": 0 } },
-        "z-ai/glm-5.3": { "name": "GLM 5.3 (NVIDIA)", "family": "glm", "tool_call": true, "cost": { "input": 0, "output": 0 } },
-        "deepseek-ai/deepseek-v4.1-flash": { "name": "DeepSeek V4.1 Flash (NVIDIA)", "family": "nvidia", "tool_call": true, "cost": { "input": 0, "output": 0 } },
-        "moonshotai/kimi-k2.6": { "name": "Kimi K2.6 (NVIDIA)", "family": "nvidia", "tool_call": true, "cost": { "input": 0, "output": 0 } }
+        "moonshotai/kimi-k3.1-pro": { "name": "Kimi K3.1 Pro (NVIDIA)", "family": "kimi", "tool_call": true, "cost": { "input": 0, "output": 0 } },
+        "z-ai/glm-5.3-flash": { "name": "GLM 5.3 Flash (NVIDIA)", "family": "glm", "tool_call": true, "cost": { "input": 0, "output": 0 } }
       }
     }
   },
