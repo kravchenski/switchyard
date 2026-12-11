@@ -54,7 +54,6 @@ const FALLBACK_MODELS = [
     'deepseek-search',
     'glm-chat',
     'kimi-chat',
-    'arena-chat',
     'qwen-chat',
     'deepseek-ai/deepseek-v4.1-flash',
     'moonshotai/kimi-k3',

@@ -18,8 +18,8 @@ import {
 
 describe('agent integration setup', () => {
     test('lists auto and the web chats for agents unless --all-models is passed', async () => {
-        const served = ['auto', 'vision', 'agent', 'deepseek-default', 'qwen-chat', 'qwen-chat/qwen3.7-plus', 'glm-chat/glm-5', 'arena-chat', 'arena-chat/gpt-6', 'nvidia/llama-4', 'openrouter/qwen3-coder'];
-        expect(agentModelIds(served)).toEqual(['auto', 'deepseek-default', 'qwen-chat', 'qwen-chat/qwen3.7-plus', 'glm-chat/glm-5', 'arena-chat']);
+        const served = ['auto', 'vision', 'agent', 'deepseek-default', 'qwen-chat', 'qwen-chat/qwen3.7-plus', 'glm-chat/glm-5', 'nvidia/llama-4', 'openrouter/qwen3-coder'];
+        expect(agentModelIds(served)).toEqual(['auto', 'deepseek-default', 'qwen-chat', 'qwen-chat/qwen3.7-plus', 'glm-chat/glm-5']);
         expect(agentModelIds(['nvidia/llama-4'])).toEqual(['nvidia/llama-4']);
         expect(parseAgentSetupArgs([]).allModels).toBeFalse();
 

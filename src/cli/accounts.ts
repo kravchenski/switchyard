@@ -98,7 +98,7 @@ const ACCOUNTS_USAGE = `Usage: bun run account <command>
   connect [--profile <id>]                        Open Google and every web chat in an account to sign in, then check them
   google [--list] [--profile <id>]                Sign in to Google in a browser account, then list its Google accounts
   open <https-url> [--profile <id>]               Open a site in a browser account to sign in manually
-  token <qwen-chat|glm-chat|kimi-chat|arena-chat|deepseek> [--profile <id>]
+  token <qwen-chat|glm-chat|kimi-chat|deepseek> [--profile <id>]
                                                   Sign a browser account in with the token from your own browser
                                                   (the token is prompted; stop the API first)
   status [--profile <id>]                         Show which web chats each browser account is signed in to

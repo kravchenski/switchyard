@@ -72,9 +72,7 @@ describe('accounts CLI', () => {
     expect(lines.at(-1)).toBe('chat.z.ai: not signed in, the site treats the token as a guest');
     expect(lines.join('\n')).not.toContain('jwt-token');
 
-    expect(await runAccountsCommand(['token', 'arena-chat'], deps)).toBe(0);
-    expect(lines.some(line => line.includes('Cookies > https://arena.ai and copy "arena-auth-prod-v1.0"'))).toBe(true);
-    await expect(runAccountsCommand(['token', 'deepseek'], deps)).rejects.toThrow('Use: bun run account token <qwen-chat|glm-chat|kimi-chat|arena-chat>');
+    await expect(runAccountsCommand(['token', 'arena-chat'], deps)).rejects.toThrow('Use: bun run account token <qwen-chat|glm-chat|kimi-chat>');
   });
 
   test('saves a pasted DeepSeek token without a browser', async () => {
@@ -200,7 +198,7 @@ describe('accounts CLI', () => {
         { site: 'qwen-chat', status: 'logged-in', detail: 'signed in as user@example.com' },
         { site: 'glm-chat', status: 'signed-in', detail: 'already signed in' },
         { site: 'kimi-chat', status: 'failed', detail: 'login form not found' },
-        { site: 'arena-chat', status: 'skipped', detail: 'sign-in is optional' },
+        { site: 'deepseek', status: 'skipped', detail: 'needs an email and password' },
       ];
     };
     expect(await runAccountsCommand(['auto-login'], deps)).toBe(0);
@@ -264,7 +262,7 @@ describe('accounts CLI', () => {
     deps.askHidden = async question => (question.startsWith('Email') ? 'user@example.com' : 'secret');
     deps.autoLogin = async () => [{ site: 'qwen-chat', status: 'failed', detail: 'timeout' }];
     expect(await runAccountsCommand(['auto-login'], deps)).toBe(1);
-    deps.autoLogin = async () => [{ site: 'arena-chat', status: 'skipped', detail: 'sign-in is optional' }];
+    deps.autoLogin = async () => [{ site: 'deepseek', status: 'skipped', detail: 'needs an email and password' }];
     expect(await runAccountsCommand(['auto-login'], deps)).toBe(0);
     deps.autoLogin = async () => [
       { site: 'qwen-chat', status: 'failed', detail: 'timeout' },

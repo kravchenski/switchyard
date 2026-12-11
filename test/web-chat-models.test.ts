@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import type { ChatSite } from '../src/browser/browser-chat.ts';
 import { collectChunks } from '../src/core/streaming/sse.ts';
 import { loadWebChatModels, openDatabase, saveWebChatModels } from '../src/core/store/database.ts';
-import { parseArenaModels } from '../src/providers/arena/web.ts';
 import { createBrowserChatProvider } from '../src/providers/browser-chat-provider.ts';
 import { ZAI_CHAT_SITE } from '../src/providers/glm/web.ts';
 import { endStreamError, KIMI_CHAT_SITE, parseKimiModels } from '../src/providers/kimi/web.ts';
@@ -45,14 +44,6 @@ describe('web chat models', () => {
       .toEqual([{ id: 'qwen3.8-max', name: 'Qwen3.8-Max' }]);
     expect(parseKimiModels({ availableModels: [{ id: 'k3-agent', displayName: 'K3', scenario: 'SCENARIO_OK_COMPUTER' }, { id: 'k2d6-chat', displayName: 'Instant', scenario: 'SCENARIO_CHAT' }, { id: 'x', scenario: 'SCENARIO_SLIDES' }] }))
       .toEqual([{ id: 'k3-agent', name: 'K3' }, { id: 'k2d6-chat', name: 'Instant' }]);
-    const text = { inputCapabilities: { text: true }, outputCapabilities: { text: true } };
-    expect(parseArenaModels(JSON.stringify([
-      { id: 'u1', publicName: 'claude-sonnet-4-6', capabilities: text },
-      { id: 'u2', publicName: 'claude-sonnet-4-6', capabilities: text },
-      { id: 'u3', publicName: 'image-only', capabilities: { inputCapabilities: { text: true }, outputCapabilities: { image: {} } } },
-      { id: 'u4', publicName: 'hidden', userSelectable: false, capabilities: text },
-    ]))).toEqual([{ id: 'u1', name: 'claude-sonnet-4-6' }]);
-    expect(parseArenaModels('not json')).toEqual([]);
   });
 
   test('puts the model where each site expects it', () => {

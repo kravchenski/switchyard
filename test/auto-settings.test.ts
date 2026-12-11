@@ -26,16 +26,18 @@ describe('gateway settings', () => {
   test('defaults to the built-in web order, validates changes and persists them', () => {
     const db = openDatabase(':memory:');
     const settings = new GatewaySettings({ load: key => loadGatewaySetting(db, key), save: (key, value) => saveGatewaySetting(db, key, value) });
-    expect(settings.webOrder()).toEqual(['qwen-chat', 'deepseek', 'glm-chat', 'kimi-chat', 'arena-chat']);
+    expect(settings.webOrder()).toEqual(['qwen-chat', 'deepseek', 'glm-chat', 'kimi-chat']);
     settings.setWebOrder('kimi-chat, qwen-chat');
     expect(loadGatewaySetting(db, 'auto.web-order')).toBe('kimi-chat,qwen-chat');
-    expect(new GatewaySettings({ load: key => loadGatewaySetting(db, key), save: () => {} }).webOrder()).toEqual(['kimi-chat', 'qwen-chat', 'deepseek', 'glm-chat', 'arena-chat']);
+    expect(new GatewaySettings({ load: key => loadGatewaySetting(db, key), save: () => {} }).webOrder()).toEqual(['kimi-chat', 'qwen-chat', 'deepseek', 'glm-chat']);
     expect(() => settings.setWebOrder('poetry')).toThrow('Unknown web chat: poetry');
+    expect(() => settings.setWebOrder('arena-chat')).toThrow('Unknown web chat: arena-chat');
     expect(() => settings.setWebOrder(' , ')).toThrow('Give at least one web chat');
   });
 
   test('ignores unknown stored values and store failures', () => {
     expect(new GatewaySettings({ load: () => 'weird,glm-chat', save: () => {} }).webOrder()[0]).toBe('glm-chat');
+    expect(new GatewaySettings({ load: () => 'arena-chat,kimi-chat', save: () => {} }).webOrder()).toEqual(['kimi-chat', 'qwen-chat', 'deepseek', 'glm-chat']);
     expect(new GatewaySettings({ load: () => { throw new Error('locked'); }, save: () => {} }).webOrder()[0]).toBe('qwen-chat');
   });
 });
