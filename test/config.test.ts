@@ -14,7 +14,6 @@ describe('parseEnv', () => {
             AUTO_FIRST_CHUNK_TIMEOUT_MS: 60_000,
             LONG_PROMPT_CHARS: 240_000,
             WEB_FIRST_CHUNK_TIMEOUT_MS: 150_000,
-            WEB_CHAT_WARMUP: 'on',
             MODEL_REFRESH_MINUTES: 360,
         });
     });

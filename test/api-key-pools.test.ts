@@ -121,8 +121,6 @@ describe('providers with several keys', () => {
       credentials: () => [{ id: 'groq-1', provider: 'groq', email: 'main', password: '', method: 'api-key', token: 's1' }],
       deepseekAccounts: () => [],
       accountStates: () => [],
-      signIn: () => undefined,
-      webSites: [],
       apiKeyProviders: API_KEY_PROVIDERS,
     });
     expect(rows.find(row => row.id === 'groq')?.detail).toBe('3 API keys (2 environment, 1 saved), rotated on limits');

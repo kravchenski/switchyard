@@ -82,8 +82,6 @@ describe('API key providers in the overview and CLI', () => {
       credentials: () => [{ id: 'openrouter-1', provider: 'openrouter', email: 'main', password: '', method: 'api-key', token: 't' } satisfies Credential],
       deepseekAccounts: () => [],
       accountStates: () => [],
-      signIn: () => undefined,
-      webSites: [],
       apiKeyProviders: API_KEY_PROVIDERS,
     });
     const byId = Object.fromEntries(rows.map(row => [row.id, row]));
@@ -165,7 +163,7 @@ describe('more free providers', () => {
   });
 
   test('shows a provider with an optional key as connected in the overview', () => {
-    const rows = buildOverview({ env: {}, credentials: () => [], deepseekAccounts: () => [], accountStates: () => [], signIn: () => undefined, webSites: [], apiKeyProviders: API_KEY_PROVIDERS });
+    const rows = buildOverview({ env: {}, credentials: () => [], deepseekAccounts: () => [], accountStates: () => [], apiKeyProviders: API_KEY_PROVIDERS });
     expect(rows.find(row => row.id === 'ovhcloud')).toMatchObject({ state: 'connected', detail: 'No key: anonymous limits; add a key for more' });
     expect(rows.find(row => row.id === 'cohere')).toMatchObject({ state: 'not-connected' });
   });
@@ -228,7 +226,7 @@ describe('more free providers', () => {
     answers.push('acc9:token9');
     await runAccountsCommand(['add', 'cloudflare', '--api-key'], deps);
     expect(saved).toEqual(['acc123:token', 'acc9:token9']);
-    const rows = buildOverview({ env: {}, credentials: () => [], deepseekAccounts: () => [], accountStates: () => [], signIn: () => undefined, webSites: [], apiKeyProviders: API_KEY_PROVIDERS });
+    const rows = buildOverview({ env: {}, credentials: () => [], deepseekAccounts: () => [], accountStates: () => [], apiKeyProviders: API_KEY_PROVIDERS });
     expect(rows.find(row => row.id === 'cloudflare')).toMatchObject({ accountLabel: 'Account ID', state: 'not-connected' });
   });
 

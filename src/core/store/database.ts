@@ -2,9 +2,7 @@ import { Database } from 'bun:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DEFAULT_PROFILE, type SignInRecord } from '../accounts/sign-in-status.ts';
 import type { ProviderSetting } from '../providers/settings.ts';
-import type { WebChatModel } from '../../browser/browser-chat.ts';
 import type { UnavailableModel } from '../models/availability.ts';
 import type { ModelStat } from '../models/stats.ts';
 
@@ -115,6 +113,9 @@ const MIGRATIONS = [
     updated_at INTEGER NOT NULL
   )`,
   'ALTER TABLE request_logs ADD COLUMN decision_id INTEGER',
+  'DROP TABLE web_sign_in',
+  'DROP TABLE browser_profiles',
+  'DROP TABLE web_chat_models',
 ];
 
 function defaultDatabaseFile() {
@@ -202,63 +203,6 @@ export function replaceUnavailableModels(db: Database, entries: UnavailableModel
     const insert = db.query('INSERT INTO unavailable_models (model, reason, until) VALUES ($model, $reason, $until)');
     for (const entry of entries) insert.run({ model: entry.model, reason: entry.reason, until: entry.until });
   })();
-}
-
-export function loadWebChatModels(db: Database): Map<string, WebChatModel[]> {
-  const rows = db.query('SELECT site, models FROM web_chat_models').all() as Array<{ site: string; models: string }>;
-  return new Map(rows.map(row => [row.site, JSON.parse(row.models) as WebChatModel[]]));
-}
-
-export function saveWebChatModels(db: Database, site: string, models: WebChatModel[], now = Date.now()) {
-  db.query(`INSERT INTO web_chat_models (site, models, updated_at) VALUES ($site, $models, $now)
-    ON CONFLICT (site) DO UPDATE SET models = excluded.models, updated_at = excluded.updated_at`).run({ site, models: JSON.stringify(models), now });
-}
-
-export function saveSignIn(db: Database, record: SignInRecord) {
-  db.query(`INSERT INTO web_sign_in (provider, profile, signed_in, reason, checked_at) VALUES ($provider, $profile, $signedIn, $reason, $checkedAt)
-    ON CONFLICT (provider, profile) DO UPDATE SET signed_in = excluded.signed_in, reason = excluded.reason, checked_at = excluded.checked_at`).run({
-    provider: record.provider,
-    profile: record.profile ?? DEFAULT_PROFILE,
-    signedIn: record.signedIn ? 1 : 0,
-    reason: record.reason ?? null,
-    checkedAt: record.checkedAt,
-  });
-}
-
-type SignInRow = { provider: string; profile: string; signedIn: number; reason: string | null; checkedAt: number };
-
-function signInRecord(row: SignInRow): SignInRecord {
-  return { provider: row.provider, profile: row.profile, signedIn: row.signedIn === 1, checkedAt: row.checkedAt, ...(row.reason ? { reason: row.reason } : {}) };
-}
-
-export function loadSignIn(db: Database, provider: string, profile = DEFAULT_PROFILE): SignInRecord | undefined {
-  const row = db.query(`SELECT provider, profile, signed_in AS signedIn, reason, checked_at AS checkedAt FROM web_sign_in
-    WHERE provider = $provider AND profile = $profile`).get({ provider, profile }) as SignInRow | null;
-  return row ? signInRecord(row) : undefined;
-}
-
-export function loadSignIns(db: Database, provider: string): SignInRecord[] {
-  return (db.query(`SELECT provider, profile, signed_in AS signedIn, reason, checked_at AS checkedAt FROM web_sign_in
-    WHERE provider = $provider ORDER BY profile`).all({ provider }) as SignInRow[]).map(signInRecord);
-}
-
-export interface BrowserProfileRow {
-  id: string;
-  label: string;
-  createdAt: number;
-}
-
-export function listBrowserProfiles(db: Database): BrowserProfileRow[] {
-  return db.query(`SELECT id, label, created_at AS createdAt FROM browser_profiles ORDER BY created_at, id`).all() as BrowserProfileRow[];
-}
-
-export function addBrowserProfile(db: Database, profile: BrowserProfileRow) {
-  db.query(`INSERT INTO browser_profiles (id, label, created_at) VALUES ($id, $label, $createdAt)`).run({ ...profile });
-}
-
-export function removeBrowserProfile(db: Database, id: string) {
-  db.query(`DELETE FROM web_sign_in WHERE profile = $id`).run({ id });
-  return db.query(`DELETE FROM browser_profiles WHERE id = $id`).run({ id }).changes > 0;
 }
 
 export function saveProviderSetting(db: Database, setting: ProviderSetting) {

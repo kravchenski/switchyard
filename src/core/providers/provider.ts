@@ -30,7 +30,7 @@ export interface ModelCapabilities {
   longPrompts?: boolean;
 }
 
-export interface ProviderHealth {
+interface ProviderHealth {
   available: boolean;
   reason?: string;
 }

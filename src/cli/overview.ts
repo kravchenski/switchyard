@@ -1,14 +1,12 @@
-import type { ChatSite } from '../browser/browser-chat.ts';
 import type { AccountStatus } from '../core/accounts/account-pool.ts';
 import type { Credential } from '../core/accounts/credential-store.ts';
 import { parseKeyList } from '../core/accounts/key-pool.ts';
-import type { SignInRecord } from '../core/accounts/sign-in-status.ts';
 
 type ConnectionState = 'connected' | 'degraded' | 'not-connected' | 'unknown';
 
 export interface ProviderOverview {
   id: string;
-  kind: 'account' | 'web' | 'api-key';
+  kind: 'account' | 'api-key';
   state: ConnectionState;
   detail: string;
   fix?: string;
@@ -26,12 +24,8 @@ export interface OverviewInput {
   credentials: () => Credential[];
   deepseekAccounts: () => Array<{ id: string; invalid?: boolean }>;
   accountStates: () => Array<{ provider: string; accountId: string; status: AccountStatus }>;
-  signIn: (provider: string) => SignInRecord | undefined;
-  accountSignIns?: (provider: string) => SignInRecord[];
-  webSites: ChatSite[];
   autoEnabled?: (provider: string) => boolean;
   apiKeyProviders?: Array<{ id: string; label?: string; custom?: boolean; apiKeyEnv: string; keyUrl?: string; keyOptional?: boolean; account?: { label: string } }>;
-  now?: number;
 }
 
 const DEFAULT_API_KEY_PROVIDERS: NonNullable<OverviewInput['apiKeyProviders']> = [{ id: 'nvidia', apiKeyEnv: 'NVIDIA_API_KEY' }];
@@ -44,14 +38,6 @@ const STATUS_LABELS: Record<Exclude<AccountStatus, 'healthy'>, string> = {
 
 function plural(count: number, word: string) {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
-}
-
-function ago(ms: number) {
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
 }
 
 function pooled(id: string, ids: string[], extra: string[], states: OverviewInput['accountStates'], fix: string): Row {
@@ -86,7 +72,6 @@ export function buildOverview(input: OverviewInput): ProviderOverview[] {
 }
 
 function collectRows(input: OverviewInput): Row[] {
-  const now = input.now ?? Date.now();
   let credentials: Credential[] = [];
   let registryError: string | undefined;
   try {
@@ -111,28 +96,6 @@ function collectRows(input: OverviewInput): Row[] {
   const deepseekRow = pooled('deepseek', deepseek.filter(account => !account.invalid).map(account => account.id), [], safeStates, 'bun run auth:deepseek');
   if (invalid) deepseekRow.detail += `; ${invalid} invalid`;
   rows.push(deepseekRow);
-
-  for (const site of input.webSites) {
-    if (!site.signIn) {
-      rows.push({ id: site.id, kind: 'web', state: 'connected', detail: `${new URL(site.url).hostname}: no sign-in needed`, url: site.url });
-      continue;
-    }
-    let records: SignInRecord[] = [];
-    try {
-      records = input.accountSignIns ? input.accountSignIns(site.id) : [input.signIn(site.id)].filter(record => record !== undefined);
-    } catch {}
-    const host = new URL(site.url).hostname;
-    const signedIn = records.filter(record => record.signedIn);
-    const latest = Math.max(...records.map(record => record.checkedAt));
-    const accounts = records.length > 1 ? ` on ${signedIn.length} of ${records.length} accounts` : '';
-    if (!records.length) {
-      rows.push({ id: site.id, kind: 'web', state: 'unknown', detail: `${host}: not checked yet`, fix: 'bun run account status', url: site.url });
-    } else if (signedIn.length) {
-      rows.push({ id: site.id, kind: 'web', state: signedIn.length < records.length ? 'degraded' : 'connected', detail: `${host}: signed in${accounts} (checked ${ago(now - latest)})`, url: site.url });
-    } else {
-      rows.push({ id: site.id, kind: 'web', state: 'not-connected', detail: records.length > 1 ? `${host}: not signed in on any of ${records.length} accounts` : records[0]!.reason ?? `${host}: not signed in`, fix: `bun run account open ${site.url}`, url: site.url });
-    }
-  }
 
   for (const provider of input.apiKeyProviders ?? DEFAULT_API_KEY_PROVIDERS) {
     const environmentKeys = parseKeyList(input.env[provider.apiKeyEnv]).length;

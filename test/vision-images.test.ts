@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { collectImageUrls, messagesToPrompt, stripImages } from '../src/core/providers/prompt.ts';
 import dns from 'node:dns';
 
-import { toAttachFiles } from '../src/browser/browser-chat.ts';
+import { toAttachFiles } from '../src/core/images/attach-files.ts';
 import { createPublicLookup, type Lookup } from '../src/core/net/public-url.ts';
 
 const DATA_URL = 'data:image/png;base64,QUJD';

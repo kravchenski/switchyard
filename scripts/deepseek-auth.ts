@@ -2,7 +2,6 @@
 
 import {
     addDeepSeekAccountFromToken,
-    addDeepSeekAccountInteractive,
     reloginDeepSeekAccountInteractive,
     removeDeepSeekAccountInteractive,
     runDeepSeekAccountMenu
@@ -18,11 +17,9 @@ try {
         accounts.forEach((account, index) =>
             console.log(`${index + 1} | ${account.id} | ${account.invalid ? 'Invalid' : 'OK'}`)
         );
-    } else if (args.has('--token')) {
-        if (args.has('--relogin')) await reloginDeepSeekAccountInteractive(true);
+    } else if (args.has('--add') || args.has('--token')) {
+        if (args.has('--relogin')) await reloginDeepSeekAccountInteractive();
         else await addDeepSeekAccountFromToken();
-    } else if (args.has('--add')) {
-        await addDeepSeekAccountInteractive();
     } else if (args.has('--relogin')) {
         await reloginDeepSeekAccountInteractive();
     } else if (args.has('--remove')) {
