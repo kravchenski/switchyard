@@ -108,14 +108,6 @@ pub fn display_name(id: &str) -> &str {
     }
 }
 
-pub fn kind_label(kind: &str) -> &str {
-    match kind {
-        "web" | "account" => "Chat",
-        "api-key" => "API key",
-        other => other,
-    }
-}
-
 pub fn token_location(id: &str) -> &str {
     match id {
         "qwen-chat" => "Local Storage > https://chat.qwen.ai and copy \"token\"",

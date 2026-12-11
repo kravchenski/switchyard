@@ -18,7 +18,7 @@ use gpui_kit::*;
 use accounts::{provider_id, AccountProfile, AccountsCli, SavedAccount, SecretState};
 use settings::{AutoSettings, DesktopSettings, ThemeChoice};
 use gateway::{check_health, open_in_browser, stop_external, Gateway, GatewayConfig};
-use overview::{activity, detail, display_name, kind_label, needs_sign_in, token_location, Activity, ProviderOverview};
+use overview::{activity, detail, display_name, needs_sign_in, token_location, Activity, ProviderOverview};
 use status::{check_models, duration_label, fetch_decision, fetch_status, now_ms, read_api_key, refresh_models, relative_time, summarize_requests, Decision, GatewayStatus, ProviderStatus, RequestLog};
 use ui::*;
 
