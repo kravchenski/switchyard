@@ -232,6 +232,11 @@ def check(deck, base):
             for step, item in enumerate(slide.get("tour", []), 1):
                 if not item.get("parts"):
                     problems.append(f"{where}: tour step {step} highlights no parts")
+                guess = item.get("predict")
+                if guess and not (guess.get("question") and 2 <= len(guess.get("options", [])) <= 4 and 0 <= guess.get("answer", -1) < len(guess.get("options", []))):
+                    problems.append(f"{where}: tour step {step} predict needs a question, 2-4 options and the index of the right one")
+            if slide.get("tour") and not any(item.get("predict") for item in slide["tour"]):
+                problems.append(f"{where}: no tour step asks the audience to predict first")
     for ident in sorted(set(cite_ids(deck.get("slides", [])))):
         if ident not in sources:
             problems.append(f"unknown source [{ident}]")

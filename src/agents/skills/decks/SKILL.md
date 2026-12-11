@@ -25,6 +25,8 @@ You write one `deck.json`. `scripts/build.py` fetches the 3D models, checks the 
 
 ## 3. Get a real 3D model for each topic
 
+The object is the explanation. Never draw boxes and arrows: show the real thing whose working is the idea. An abstract topic gets a real object that does the same job (a cache as a lock whose pins all have to match, a neural network as a retina, inflation as a mint), and the plate explains the idea through that object's parts.
+
 Use the most detailed model with separate named parts, in this order:
 
 | Topic | Source | Command |
@@ -67,6 +69,8 @@ Use the most detailed model with separate named parts, in this order:
 - Titles are the takeaway as a sentence, under 90 characters. At most 5 points, at most 22 words each.
 - `parts` keys are case-insensitive regular expressions on the part names that `fetch` printed. `recolor: true` gives untextured models a calm palette. `view` is `[azimuth°, elevation°, distance]`. `latin` is the scientific name under the plate title. Parts you list in `parts` get a leader line and a legend entry, so list the 4-8 structures the slide is about. `ghost` is a list of regular expressions for parts drawn as glass so the inside shows; the anatomy palette ghosts cavities and walls by default. `rotate` is `[x°, y°, z°]` for models that load sideways. For PDB files the parts are the chemical elements.
 - A `tour` walks through the mechanism: each step names the parts to highlight and can set `explode` from 0 to 1. Write 3-7 steps.
+- Let the audience predict before they see: at least one step has `"predict": {"question": "Which valve opens first?", "options": ["Mitral", "Aortic"], "answer": 0}`. Its text and highlight show only after an answer, with the right option marked.
+- Points on `claim` slides appear one at a time as the presenter advances, so write them in the order you will say them.
 
 ## 5. Build and check
 
@@ -76,7 +80,7 @@ python3 ~/.pi/agent/skills/switchyard-decks/scripts/build.py build deck.json
 
 The build prints `problems`: numbers without a source, part patterns that match nothing, missing credits, overlong text. Fix them and build again until the list is empty. Read only that output. Do not read the HTML back.
 
-Then look at the result once: open `deck.html` and one topic page with `switchyard-browser` and take a screenshot, or ask the user to open them. Check that the model is visible, centered and labelled. Report the file paths, the slide titles and the model credits.
+Then look at the result once: open `deck.html` and one topic page with `switchyard-browser`, take a screenshot at desktop size and one at 390 px wide, and zoom into the plate. Check that the model is visible and labelled, and that no label covers the model or another label. Report the file paths, the slide titles and the model credits.
 
 ## Saving tokens
 

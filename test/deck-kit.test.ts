@@ -22,9 +22,19 @@ async function build(deck: object) {
   return { dir, code: run.exitCode, report: JSON.parse(run.stdout.toString()) };
 }
 
-const topic = (parts: object) => ({ type: 'topic', title: 'Two pumps side by side', points: ['The left ventricle pumps into the aorta [hall]'], model: { src: 'models/heart.glb', credit: 'Heart, NIH 3D, Public Domain', parts }, tour: [{ title: 'Out to the body', text: 'x [hall]', parts: ['aorta'] }] });
+const topic = (parts: object) => ({ type: 'topic', title: 'Two pumps side by side', points: ['The left ventricle pumps into the aorta [hall]'], model: { src: 'models/heart.glb', credit: 'Heart, NIH 3D, Public Domain', parts }, tour: [{ title: 'Out to the body', text: 'x [hall]', parts: ['aorta'], predict: { question: 'Where does it go?', options: ['Lungs', 'Body'], answer: 1 } }] });
 
 describe('science deck kit', () => {
+  test('asks for a prediction step with a valid answer', async () => {
+    const plain = topic({ aorta: {} });
+    const broken = { ...topic({ aorta: {} }), tour: [{ title: 'Out', text: 'x [hall]', parts: ['aorta'], predict: { question: 'Where?', options: ['Lungs'], answer: 3 } }] };
+    for (const [slide, message] of [[{ ...plain, tour: [{ title: 'Out', text: 'x [hall]', parts: ['aorta'] }] }, 'no tour step asks the audience to predict first'], [broken, 'tour step 1 predict needs a question, 2-4 options and the index of the right one']] as const) {
+      const { dir, report } = await build({ title: 'Heart', sources: { hall: 'Hall (2020).' }, slides: [slide, { type: 'sources' }] });
+      await rm(dir, { recursive: true, force: true });
+      expect(report.problems).toContain(`slide 1: ${message}`);
+    }
+  });
+
   test('turns a BodyParts3D organ into one model with a named mesh per structure', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'switchyard-bp3d-'));
     try {
@@ -70,6 +80,7 @@ describe('science deck kit', () => {
       expect(report.problems.join('\n')).toContain("part pattern 'mitral' matches no mesh; names: Left_Ventricle, Aorta");
       expect(report.problems).toContain('unknown source [nobody]');
       expect(report.problems).toContain('no sources slide');
+      expect(report.problems.join('\n')).not.toContain('predict');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
