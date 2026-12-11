@@ -5,6 +5,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::glyph::{bars, bitmap_dots, check_icon, copy_icon, dot_text, ease, fit_pitch, monogram, paint_dots, power_icon, scale_to_rows, Dot};
+use crate::logos::Picture;
 use crate::overview::{activity, detail, Activity, ProviderOverview};
 use crate::pixel_logos::{brand_color, pixel_logo};
 use crate::status::{now_ms, RequestLog};
@@ -145,32 +146,61 @@ impl Shell {
         self.toast.as_ref().is_some_and(|toast| toast.at.elapsed() < toast.life() + crate::TOAST_EXIT)
     }
 
-    pub(crate) fn choose_logo(&mut self, id: String, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Use as logo".into()) });
-        let root = self.gateway.config.root.clone();
+    fn apply_logo(&mut self, target: LogoTarget, result: Result<[u32; 24], String>) {
+        let result = result.and_then(|rows| match &target {
+            LogoTarget::Provider(id) => crate::logos::save(&self.gateway.config.root, id, &rows).map(|_| rows),
+            LogoTarget::NewProvider => Ok(rows),
+        });
+        match (target, result) {
+            (LogoTarget::Provider(id), Ok(rows)) => {
+                self.custom_logos.insert(id, rows);
+                self.message = Some((true, "Logo updated".into()));
+            }
+            (LogoTarget::NewProvider, Ok(rows)) => self.new_logo = Some(rows),
+            (_, Err(error)) => self.message = Some((false, error)),
+        }
+    }
+
+    fn load_logo(&mut self, target: LogoTarget, picture: Picture, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else { return };
-            let Some(path) = paths.into_iter().next() else { return };
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    let rows = crate::logos::pixelate_file(&path)?;
-                    crate::logos::save(&root, &id, &rows).map(|_| (id, rows))
-                })
-                .await;
+            let result = cx.background_executor().spawn(async move { crate::logos::pixelate_picture(picture) }).await;
             this.update(cx, |shell, cx| {
-                match result {
-                    Ok((id, rows)) => {
-                        shell.custom_logos.insert(id, rows);
-                        shell.message = Some((true, "Logo updated".into()));
-                    }
-                    Err(error) => shell.message = Some((false, error)),
-                }
+                shell.apply_logo(target, result);
                 cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    pub(crate) fn choose_logo(&mut self, target: LogoTarget, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Use as logo".into()) });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            this.update(cx, |shell, cx| shell.load_logo(target, Picture::File(path), cx)).ok();
+        })
+        .detach();
+    }
+
+    pub(crate) fn paste_logo(&mut self, target: LogoTarget, cx: &mut Context<Self>) {
+        let picture = cx.read_from_clipboard().and_then(|item| {
+            item.entries().iter().find_map(|entry| match entry {
+                ClipboardEntry::Image(image) => Some(Picture::Bytes(image.bytes.clone())),
+                ClipboardEntry::ExternalPaths(paths) => paths.paths().first().cloned().map(Picture::File),
+                ClipboardEntry::String(text) => crate::logos::picture_path(text.text()).map(Picture::File),
+            })
+        });
+        match picture {
+            Some(picture) => self.load_logo(target, picture, cx),
+            None => self.message = Some((false, "The clipboard has no picture. Copy an image or an image file first.".into())),
+        }
+    }
+
+    fn drop_logo(&mut self, target: LogoTarget, paths: &ExternalPaths, cx: &mut Context<Self>) {
+        if let Some(path) = paths.paths().first() {
+            self.load_logo(target, Picture::File(path.clone()), cx);
+        }
     }
 
     fn reset_logo(&mut self, id: &str) {
@@ -183,20 +213,56 @@ impl Shell {
         }
     }
 
+    pub(crate) fn logo_drop_tile(&self, id: &'static str, rows: [u32; 24], color: Rgba, target: LogoTarget, size: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        let icon = (size * 0.67).round();
+        div()
+            .id(id)
+            .size(px(size))
+            .flex_none()
+            .rounded(px(size * 0.22))
+            .bg(col(HOVER))
+            .border_1()
+            .border_color(col(HOVER))
+            .flex()
+            .items_center()
+            .justify_center()
+            .drag_over::<ExternalPaths>(|style, _, _, _| style.border_color(col(PRIMARY)))
+            .on_drop(cx.listener(move |shell, paths: &ExternalPaths, _, cx| {
+                shell.drop_logo(target.clone(), paths, cx);
+                cx.notify();
+            }))
+            .child(paint_dots(icon, icon, bitmap_dots(&rows, icon / 24., color)))
+    }
+
+    pub(crate) fn logo_buttons(&self, prefix: &'static str, target: LogoTarget, cx: &mut Context<Self>) -> Div {
+        let paste = target.clone();
+        div()
+            .flex()
+            .flex_none()
+            .gap_2()
+            .child(button(SharedString::from(format!("{prefix}-paste")), "Paste", Some(IconName::Copy), Tone::Outline, true).on_click(cx.listener(move |shell, _, _, cx| {
+                shell.paste_logo(paste.clone(), cx);
+                cx.notify();
+            })))
+            .child(button(SharedString::from(format!("{prefix}-pick")), "Choose", Some(IconName::Plus), Tone::Outline, true).on_click(cx.listener(move |shell, _, _, cx| {
+                shell.choose_logo(target.clone(), cx);
+            })))
+    }
+
     pub(crate) fn render_logo_picker(&self, id: &str, cx: &mut Context<Self>) -> Option<Div> {
         if pixel_logo(id).is_some() {
             return None;
         }
         let custom = self.custom_logos.contains_key(id);
-        let pick = id.to_string();
         let reset = id.to_string();
+        let target = LogoTarget::Provider(id.to_string());
         Some(
             card()
                 .p_5()
                 .flex()
                 .items_center()
                 .gap_5()
-                .child(self.logo_tile(id, 72.))
+                .child(self.logo_drop_tile("logo-drop", self.logo_rows(id), self.brand(id).unwrap_or(col(TEXT)), target.clone(), 72., cx))
                 .child(
                     div()
                         .flex_1()
@@ -205,7 +271,7 @@ impl Shell {
                         .flex_col()
                         .gap_1()
                         .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child("Logo"))
-                        .child(muted(if custom { "Drawn from your picture." } else { "The first letter until you pick a picture. PNG, JPEG, WebP or GIF; it is redrawn in pixels." }).text_size(px(13.))),
+                        .child(muted(if custom { "Drawn from your picture." } else { "The first letter until you add a picture: paste one, choose a file or drop it on the tile." }).text_size(px(13.))),
                 )
                 .when(custom, |this| {
                     this.child(button("logo-reset", "Use the letter", None, Tone::Outline, true).on_click(cx.listener(move |shell, _, _, cx| {
@@ -213,9 +279,7 @@ impl Shell {
                         cx.notify();
                     })))
                 })
-                .child(button("logo-pick", "Choose picture", Some(IconName::Plus), Tone::Primary, true).on_click(cx.listener(move |shell, _, _, cx| {
-                    shell.choose_logo(pick.clone(), cx);
-                }))),
+                .child(self.logo_buttons("logo", target, cx)),
         )
     }
 
@@ -651,6 +715,12 @@ impl Shell {
             }));
         tile().p(px(20.)).flex().gap(px(10.)).children(keys).child(add)
     }
+}
+
+#[derive(Clone)]
+pub enum LogoTarget {
+    Provider(String),
+    NewProvider,
 }
 
 pub const KEY_HEIGHT: f32 = 136.;

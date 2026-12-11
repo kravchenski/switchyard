@@ -131,6 +131,7 @@ struct Shell {
     toast_source: Option<String>,
     toast_seq: u64,
     custom_logos: HashMap<String, [u32; 24]>,
+    new_logo: Option<[u32; 24]>,
     splash: Option<Instant>,
     content_width: f32,
 }
@@ -233,6 +234,7 @@ impl Shell {
             toast_source: None,
             toast_seq: 0,
             custom_logos: HashMap::new(),
+            new_logo: None,
             splash,
             content_width: 1100.,
         };
@@ -467,10 +469,18 @@ impl Shell {
         let id = provider_id(&name);
         self.custom_key.update(cx, |input, cx| input.set_value("", window, cx));
         let check = id.clone();
+        let logo = self.new_logo.take();
+        if let Some(rows) = logo {
+            self.custom_logos.insert(id.clone(), rows);
+        }
+        let root = self.gateway.config.root.clone();
         self.run_command_then(
             cx,
             move |cli| {
                 let added = cli.add_custom(&id, &url, &name)?;
+                if let Some(rows) = logo {
+                    logos::save(&root, &id, &rows)?;
+                }
                 if key.is_empty() { Ok(added) } else { cli.add_api_key(&id, &key) }
             },
             true,
@@ -1294,6 +1304,35 @@ impl Shell {
         )
     }
 
+    fn render_new_logo(&self, cx: &mut Context<Self>) -> Div {
+        let name = self.custom_name.read(cx).value().to_string();
+        let named = !name.trim().is_empty();
+        let rows = self.new_logo.unwrap_or_else(|| glyph::monogram(&name));
+        let color = if self.new_logo.is_some() || named { col(TEXT) } else { col(FAINT) };
+        div()
+            .flex()
+            .items_center()
+            .gap_4()
+            .child(self.logo_drop_tile("new-logo-drop", rows, color, home::LogoTarget::NewProvider, 56., cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child("Logo"))
+                    .child(muted(if self.new_logo.is_some() { "Drawn from your picture." } else { "Optional. Paste a picture, choose a file or drop it on the tile; the first letter otherwise." }).text_size(px(13.))),
+            )
+            .when(self.new_logo.is_some(), |this| {
+                this.child(button("new-logo-clear", "Use the letter", None, Tone::Outline, true).on_click(cx.listener(|shell, _, _, cx| {
+                    shell.new_logo = None;
+                    cx.notify();
+                })))
+            })
+            .child(self.logo_buttons("new-logo", home::LogoTarget::NewProvider, cx))
+    }
+
     fn render_providers(&self, cx: &mut Context<Self>) -> AnyElement {
         let width = home::key_width(self.content_width);
         let (ready, available): (Vec<&ProviderOverview>, Vec<&ProviderOverview>) = self.overview.iter().partition(|row| activity(row, self.live(&row.id)) != Activity::NotConnected);
@@ -1325,6 +1364,7 @@ impl Shell {
                     .child(muted("Any OpenAI-compatible API: Ollama, LM Studio, vLLM, a company proxy. Use https://, or http:// for localhost. Its models show up as name/model and join auto as a fallback.").text_size(px(13.)))
                     .child(div().flex().gap_3().when(self.compact, |this| this.flex_col()).child(div().flex_1().child(Input::new(&self.custom_name))).child(div().flex_1().child(Input::new(&self.custom_url))))
                     .child(Input::new(&self.custom_key))
+                    .child(self.render_new_logo(cx))
                     .child(div().flex().justify_end().child(button("add-custom", if self.busy { "Working…" } else { "Add provider" }, Some(IconName::Plus), Tone::Primary, !self.busy).when(!self.busy, |this| {
                         this.on_click(cx.listener(|shell, _, window, cx| {
                             shell.add_custom_provider(window, cx);

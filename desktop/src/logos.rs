@@ -55,6 +55,41 @@ pub fn remove(root: &Path, id: &str) -> Result<(), String> {
     }
 }
 
+pub enum Picture {
+    Bytes(Vec<u8>),
+    File(PathBuf),
+}
+
+pub fn picture_path(text: &str) -> Option<PathBuf> {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with('#'))?;
+    let raw = line.strip_prefix("file://").map(|rest| rest.strip_prefix("localhost").unwrap_or(rest)).unwrap_or(line);
+    let bytes = raw.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let hex = (bytes[index] == b'%').then(|| raw.get(index + 1..index + 3)).flatten().and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match hex {
+            Some(byte) => {
+                decoded.push(byte);
+                index += 3;
+            }
+            None => {
+                decoded.push(bytes[index]);
+                index += 1;
+            }
+        }
+    }
+    let path = PathBuf::from(String::from_utf8(decoded).ok()?);
+    path.is_absolute().then_some(path)
+}
+
+pub fn pixelate_picture(picture: Picture) -> Result<Bitmap, String> {
+    match picture {
+        Picture::Bytes(bytes) => pixelate(&bytes),
+        Picture::File(path) => pixelate_file(&path),
+    }
+}
+
 pub fn pixelate_file(path: &Path) -> Result<Bitmap, String> {
     use std::io::Read;
     let file = std::fs::File::open(path).map_err(|error| format!("Could not open the picture: {error}"))?;
@@ -127,7 +162,8 @@ pub fn pixelate(bytes: &[u8]) -> Result<Bitmap, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{decode, encode, load_all, pixelate, pixelate_file, remove, save};
+    use super::{decode, encode, load_all, picture_path, pixelate, pixelate_file, remove, save};
+    use std::path::PathBuf;
     use image::{ImageFormat, Rgba, RgbaImage};
 
     fn png(image: &RgbaImage) -> Vec<u8> {
@@ -182,6 +218,16 @@ mod tests {
         assert_eq!(pixelate_file(&big), Err("The picture is larger than 8 MB".into()));
         std::fs::remove_file(&big).ok();
         assert!(pixelate_file(std::path::Path::new("/nonexistent/picture.png")).is_err());
+    }
+
+    #[test]
+    fn finds_a_picture_path_in_copied_text() {
+        assert_eq!(picture_path("file:///home/me/My%20Logo.png\r\n"), Some(PathBuf::from("/home/me/My Logo.png")));
+        assert_eq!(picture_path("# comment\nfile://localhost/tmp/a.png"), Some(PathBuf::from("/tmp/a.png")));
+        assert_eq!(picture_path("  /tmp/b.webp  "), Some(PathBuf::from("/tmp/b.webp")));
+        assert_eq!(picture_path("relative/c.png"), None);
+        assert_eq!(picture_path("https://example.com/d.png"), None);
+        assert_eq!(picture_path(""), None);
     }
 
     #[test]
