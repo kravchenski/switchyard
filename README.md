@@ -225,7 +225,7 @@ Everything here has a free tier or works through your own signed-in web account.
 
 | Provider | Connect with |
 |---|---|
-| **Qwen, DeepSeek, GLM, Kimi, Arena** (web chats) | your browser account: `bun run account open <url>`, `bun run account token <site>`, or `bun run auth:deepseek` |
+| **Qwen, DeepSeek, GLM, Kimi** (web chats) | your browser account: `bun run account open <url>`, `bun run account token <site>`, or `bun run auth:deepseek` |
 | **NVIDIA** | `NVIDIA_API_KEY` |
 | **OpenRouter, Groq, Gemini, Cerebras, Mistral, SambaNova** | `<PROVIDER>_API_KEY` |
 | **Cloudflare Workers AI** | `CLOUDFLARE_API_KEY` + `CLOUDFLARE_ACCOUNT_ID` |
@@ -239,7 +239,7 @@ Everything here has a free tier or works through your own signed-in web account.
 | Provider | Models | How to connect |
 |---|---|---|
 | **DeepSeek** (web) | `deepseek-default`, `deepseek-reasoner`, `deepseek-expert`, `deepseek-search`; takes images | sign in to chat.deepseek.com in a browser account (**Connect chats** in the app, or `bun run account open https://chat.deepseek.com/`); the sign-in check saves that session for the gateway. Or `bun run auth:deepseek`, or `bun run auth:deepseek -- --token` with the `userToken` from your own browser when the sign-in window keeps rejecting the captcha |
-| **Qwen, GLM, Kimi, Arena** (web) | `qwen-chat`, `glm-chat`, `kimi-chat`, `arena-chat` and every model those sites offer, e.g. `glm-chat/glm-5.3`, `kimi-chat/k3`, `arena-chat/claude-sonnet-4-6`; take images | your signed-in browser: `bun run account open <url>`, or `bun run account token <site>` (`qwen-chat`, `glm-chat`, `kimi-chat`, `arena-chat`; also `deepseek`) or the token field on the provider page of the desktop app, with the token from your own browser |
+| **Qwen, GLM, Kimi** (web) | `qwen-chat`, `glm-chat`, `kimi-chat` and every model those sites offer, e.g. `glm-chat/glm-5.3`, `kimi-chat/k3`; take images | your signed-in browser: `bun run account open <url>`, or `bun run account token <site>` (`qwen-chat`, `glm-chat`, `kimi-chat`; also `deepseek`) or the token field on the provider page of the desktop app, with the token from your own browser |
 | **NVIDIA** | every chat model your key can use (`nvidia/*`, `deepseek-ai/*`, `moonshotai/*`, `meta/*`, …) | `NVIDIA_API_KEY` |
 | **OpenRouter** | free models, `openrouter/<model>:free` | `OPENROUTER_API_KEY` |
 | **Groq, Gemini, Cerebras, Mistral, SambaNova** | free-tier chat models, `groq/<model>`, `gemini/<model>`, … | `<PROVIDER>_API_KEY` |
@@ -274,7 +274,7 @@ Everything here has a free tier or works through your own signed-in web account.
 flowchart LR
   A["Claude Code · Codex · OpenCode · pi<br/>Continue · Cline · any OpenAI client"] -->|"/v1/chat/completions<br/>/v1/messages · /v1/responses"| S(("switchyard<br/>localhost:3260"))
   S --> R{"model=auto"}
-  R -->|"1st: your web chats, in your order"| W["Qwen · DeepSeek · GLM · Kimi · Arena"]
+  R -->|"1st: your web chats, in your order"| W["Qwen · DeepSeek · GLM · Kimi"]
   R -->|"then: free API models"| P["NVIDIA · OpenRouter · Groq · Gemini · Cerebras<br/>Mistral · Cloudflare · … · your own"]
 ```
 
@@ -307,7 +307,7 @@ sequenceDiagram
   Note over S,N: API models wait as fallback.<br/>Every attempt lands in /v1/gateway/decisions
 ```
 
-Set the order of the web chats on the desktop Settings page or with `bun run account auto --order qwen-chat,deepseek,glm-chat,kimi-chat,arena-chat`; chats you leave out keep their default place after the ones you list. Each web chat uses its fastest measured model unless you pick one: click the chat in Settings, or run `bun run account auto --model qwen-chat=qwen-chat/qwen3.8-max` (`=fastest` goes back). If the picked model is unavailable, the chat falls back to its fastest one. A provider can be taken out of `auto` on its page in the app or with `bun run account provider <id> --auto off`.
+Set the order of the web chats on the desktop Settings page or with `bun run account auto --order qwen-chat,deepseek,glm-chat,kimi-chat`; chats you leave out keep their default place after the ones you list. Each web chat uses its fastest measured model unless you pick one: click the chat in Settings, or run `bun run account auto --model qwen-chat=qwen-chat/qwen3.8-max` (`=fastest` goes back). If the picked model is unavailable, the chat falls back to its fastest one. A provider can be taken out of `auto` on its page in the app or with `bun run account provider <id> --auto off`.
 
 The chains are listed in `GET /v1/gateway/status` (`autoModels`, `visionModels`, `agentModels`), and every decision (skipped candidates and why, each attempt, latency, the pick) is at `GET /v1/gateway/decisions`.
 
