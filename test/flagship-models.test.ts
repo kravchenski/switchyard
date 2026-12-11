@@ -85,10 +85,18 @@ describe('flagship models', () => {
     expect(await provider.listModels()).toEqual([]);
   });
 
+  test('a catalog provider without its own filter still offers only flagships', async () => {
+    const plain = { id: 'plain', label: 'Plain', baseUrl: 'https://example.test/v1', apiKeyEnv: 'PLAIN_API_KEY', keyUrl: '', namespace: true };
+    const provider = createApiProvider(plain, { env: { PLAIN_API_KEY: 'k' }, fetch: modelsFetch(['llama-3.3-70b', 'glm-5.3']) });
+    expect(await provider.listModels()).toEqual(['plain/glm-5.3']);
+    const offline = createApiProvider(plain, { env: { PLAIN_API_KEY: 'k' }, fetch: (async () => new Response('down', { status: 500 })) as unknown as typeof fetch });
+    expect(await offline.listModels()).toEqual([]);
+  });
+
   test('a custom provider keeps every model the user added it for', async () => {
     const provider = createApiProvider(
-      { id: 'mine', label: 'Mine', baseUrl: 'https://example.test/v1', apiKeyEnv: 'MINE_API_KEY', keyUrl: '', namespace: true, custom: true },
-      { env: { MINE_API_KEY: 'k' }, fetch: modelsFetch(['llama-3.3-70b']) },
+      { id: 'mine', label: 'Mine', baseUrl: 'https://example.test/v1', apiKeyEnv: 'MINE_API_KEY', keyUrl: '', namespace: true, custom: true, modelFilter: model => !model.includes('embed') },
+      { env: { MINE_API_KEY: 'k' }, fetch: modelsFetch(['llama-3.3-70b', 'text-embed-1']) },
     );
     expect(await provider.listModels()).toEqual(['mine/llama-3.3-70b']);
   });

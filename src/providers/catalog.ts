@@ -350,11 +350,11 @@ export function verifyNvidiaKey(apiKey: string, fetchFn: typeof fetch = fetch) {
 }
 
 function flagshipOnly(definition: ApiProviderDefinition): Partial<OpenAICompatibleConfig> {
-  if (definition.custom) return definition.modelFilter ? { modelFilter: definition.modelFilter } : {};
+  if (definition.custom) return {};
   const own = definition.modelFilter;
   return {
-    modelFilter: (model, entry) => isFlagshipModel(model) && (own?.(model, entry) ?? true),
-    models: (definition.config?.models ?? []).filter(isFlagshipModel),
+    modelFilter: (model, entry) => isFlagshipModel(model) && (!own || own(model, entry)),
+    models: definition.config?.models?.filter(isFlagshipModel) ?? [],
   };
 }
 
@@ -377,6 +377,7 @@ export function createApiProvider(definition: ApiProviderDefinition, overrides: 
     ...(definition.keyOptional ? { optionalKey: true } : {}),
     ...(definition.modelsUrl ? { modelsUrl: definition.modelsUrl } : {}),
     ...(definition.headers ? { headers: definition.headers } : {}),
+    ...(definition.modelFilter ? { modelFilter: definition.modelFilter } : {}),
     ...(definition.account ? { endpoint: (apiKey: string | undefined) => accountEndpoint(definition, apiKey ?? '', overrides.env ?? process.env) } : {}),
     ...definition.config,
     ...flagshipOnly(definition),
