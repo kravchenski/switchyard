@@ -1080,7 +1080,7 @@ impl Shell {
                 }))
             });
         let Some(status) = &self.status else {
-            return card().p_5().flex().flex_col().gap_2().child(heading).child(muted("Run the API to see this provider's models."));
+            return div().flex().flex_col().gap_3().child(heading).child(empty_state(IconName::Cpu, "Models appear when the API runs", "Run the API to list this provider's models and how fast each one answers."));
         };
         let mut models: Vec<&str> = status.models.iter().filter(|model| model.provider == provider).map(|model| model.id.as_str()).collect();
         models.sort_by_key(|model| model_rank(status, model));
@@ -1157,8 +1157,8 @@ impl Shell {
             card().p_5().flex().flex_col().gap_3().child(div().flex().flex_col().gap_1().child(section_title(title)).child(muted(hint).text_xs()))
         };
         let themes = [(ThemeChoice::Light, "Light", IconName::Sun), (ThemeChoice::Dark, "Dark", IconName::Moon), (ThemeChoice::System, "System", IconName::Monitor)];
-        let theme_row = div().flex().flex_wrap().gap_1().p_1().rounded_full().bg(col(CANVAS)).self_start().children(themes.into_iter().map(|(choice, label, name)| {
-            chip(SharedString::from(format!("theme-{label}")), self.theme == choice).child(div().text_size(px(15.)).child(name)).child(label).on_click(cx.listener(move |shell, _, _, cx| {
+        let theme_row = segmented().children(themes.into_iter().map(|(choice, label, name)| {
+            chip(SharedString::from(format!("theme-{label}")), self.theme == choice).when(self.theme == choice, |this| this.bg(col(SURFACE))).child(div().text_size(px(14.)).child(name)).child(label).on_click(cx.listener(move |shell, _, _, cx| {
                 shell.set_theme(choice);
                 cx.notify();
             }))
@@ -1614,15 +1614,7 @@ impl Shell {
 
     fn render_requests(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(status) = &self.status else {
-            return card()
-                .p_6()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_2()
-                .child(icon(IconName::Activity, GRAY))
-                .child(muted("Start the API to see requests."))
-                .into_any_element();
+            return empty_state(IconName::Activity, "No requests yet", "Run the API and point a client at it. Every request and where it was routed shows up here.").into_any_element();
         };
         let compact = self.compact;
         let now = now_ms();
@@ -1638,9 +1630,9 @@ impl Shell {
             let active = filter == id;
             let key = id.clone().unwrap_or_else(|| "all".into());
             chip(SharedString::from(format!("filter-{key}")), active)
-                .children(id.as_deref().map(|provider| provider_mark(provider, 20.)))
+                .children(id.as_deref().map(|provider| provider_mark(provider, 16.)))
                 .child(label)
-                .child(div().text_xs().text_color(col(MUTED)).child(count.to_string()))
+                .child(data(count.to_string()).text_size(px(11.)).text_color(col(FAINT)))
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.request_filter = id.clone();
                     cx.notify();

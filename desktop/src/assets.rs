@@ -81,7 +81,7 @@ mod tests {
 
     #[test]
     fn serves_app_icons_and_default_component_icons() {
-        for icon in [IconName::Check, IconName::Copy, IconName::KeyRound, IconName::Trash] {
+        for icon in [IconName::Check, IconName::Copy, IconName::KeyRound, IconName::Trash, IconName::Activity, IconName::Cpu] {
             let path = icon.path();
             assert!(AppAssets.load(&path).unwrap().is_some_and(|bytes| bytes.starts_with(b"<svg")), "{path}");
         }

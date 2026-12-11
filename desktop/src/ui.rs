@@ -213,10 +213,6 @@ pub fn muted(text: impl Into<SharedString>) -> Div {
     div().text_size(px(13.)).text_color(col(MUTED)).child(text.into())
 }
 
-pub fn icon(name: IconName, color: u32) -> Div {
-    div().flex_none().text_color(col(color)).text_size(px(15.)).child(name)
-}
-
 pub enum Tone {
     Primary,
     Outline,
@@ -305,4 +301,35 @@ pub fn nav_item(id: impl Into<ElementId>, name: IconName, label: &'static str, s
         .when(!selected, |this| this.hover(|style| style.bg(col(HOVER)).text_color(col(TEXT))))
         .child(div().text_size(px(15.)).child(name))
         .child(label)
+}
+
+pub fn empty_state(name: IconName, title: impl Into<SharedString>, description: impl Into<SharedString>) -> Div {
+    card()
+        .py_10()
+        .px_6()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_1()
+        .child(
+            div()
+                .size(px(32.))
+                .mb_2()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(col(BORDER))
+                .bg(col(SUBTLE))
+                .text_color(col(MUTED))
+                .text_size(px(15.))
+                .child(name),
+        )
+        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(title.into()))
+        .child(muted(description))
+}
+
+pub fn segmented() -> Div {
+    div().flex().flex_none().gap_0p5().p(px(2.)).rounded(px(8.)).border_1().border_color(col(BORDER)).bg(col(SUBTLE)).self_start()
 }
