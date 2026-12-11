@@ -19,7 +19,7 @@ use accounts::{provider_id, AccountProfile, AccountsCli, SavedAccount, SecretSta
 use settings::{AutoSettings, DesktopSettings, ThemeChoice};
 use gateway::{check_health, open_in_browser, stop_external, Gateway, GatewayConfig};
 use overview::{activity, detail, display_name, kind_label, needs_sign_in, token_location, Activity, ProviderOverview};
-use status::{check_models, fetch_decision, fetch_status, now_ms, read_api_key, refresh_models, relative_time, summarize_requests, Decision, GatewayStatus, ProviderStatus, RequestLog};
+use status::{check_models, duration_label, fetch_decision, fetch_status, now_ms, read_api_key, refresh_models, relative_time, summarize_requests, Decision, GatewayStatus, ProviderStatus, RequestLog};
 use ui::*;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -56,15 +56,6 @@ impl Page {
         }
     }
 
-    fn subtitle(self) -> &'static str {
-        match self {
-            Page::Accounts => "Browser accounts signed in to the web chats.",
-            Page::ApiKeys => "Free API keys for the fallback providers, stored encrypted.",
-            Page::Settings => "Appearance and how model=auto picks models.",
-            Page::Requests => "Recent requests routed through the gateway.",
-            Page::Provider => "Connection, routing and models of this provider.",
-        }
-    }
 }
 
 struct Shell {
@@ -247,9 +238,9 @@ impl Shell {
                 let _ = this.update(cx, |shell, cx| {
                     shell.busy = false;
                     shell.message = Some(match result {
-                        Ok(pid) => {
+                        Ok(_) => {
                             shell.health = Health::Stopped;
-                            (true, format!("Stopped the API (process {pid})"))
+                            (true, "Stopped the API".to_string())
                         }
                         Err(error) => (false, error),
                     });
@@ -464,7 +455,7 @@ impl Shell {
         self.open_request = Some(key.clone());
         self.request_decision = None;
         let Some(id) = request.decision_id else {
-            self.request_decision = Some(Err("This request was logged before routing details were kept.".into()));
+            self.request_decision = Some(Err("Routing details aren't available for this request.".into()));
             return;
         };
         let base_url = self.gateway.config.base_url();
@@ -509,7 +500,7 @@ impl Shell {
                         .child(div().flex().items_center().gap_2().child(provider_mark(&attempt.provider, 18.)).child(attempt.model.clone()))
                         .children(attempt.error.clone().map(|error| div().text_xs().text_color(col(RED)).child(error.chars().take(300).collect::<String>()))),
                 )
-                .child(div().flex_none().text_xs().text_color(col(MUTED)).child(attempt.latency_ms.map(|ms| format!("{:.1} s", ms as f64 / 1000.)).unwrap_or_default()))
+                .child(div().flex_none().text_xs().text_color(col(MUTED)).child(attempt.latency_ms.map(|ms| duration_label(ms as i64)).unwrap_or_default()))
         });
         let skipped = decision.skipped.iter().map(|route| div().text_xs().text_color(col(MUTED)).child(format!("Skipped {}: {}", route.model, route.reason)));
         panel
@@ -726,7 +717,7 @@ impl Shell {
                     .when(!selected, |this| this.hover(|style| style.bg(col(HOVER))))
                     .child(provider_mark(&row.id, 22.))
                     .child(div().flex_1().child(self.name_of(&row.id).to_string()))
-                    .child(status_dot(state))
+                    .when(state != Activity::Active, |this| this.child(status_dot(state)))
                     .on_click(cx.listener(move |shell, _, _, cx| {
                         shell.selected_provider = Some(id.clone());
                         shell.page = Page::Provider;
@@ -777,8 +768,7 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(self.page_title()))
-                    .child(muted(self.page.subtitle())),
+                    .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(self.page_title())),
             )
             .child(self.render_gateway_toggle(cx))
     }
@@ -844,7 +834,7 @@ impl Shell {
                         .flex()
                         .flex_col()
                         .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(format!("{} is signed out", self.name_of(&row.id))))
-                        .child(muted(format!("model=auto skips it until you sign in again. {}", row.detail)).text_xs()),
+                        .child(muted(format!("Auto skips it until you sign in again. {}", row.detail)).text_xs()),
                 )
                 .child(button(SharedString::from(format!("alert-open-{}", row.id)), "Sign in", Some(IconName::LogIn), Tone::Primary, true).on_click(cx.listener(move |shell, _, _, cx| {
                     shell.selected_provider = Some(open_id.clone());
@@ -904,9 +894,9 @@ impl Shell {
                             .items_center()
                             .gap_2()
                             .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(self.name_of(&row.id).to_string()))
-                            .child(status_badge(state)),
+                            .when(state != Activity::Active, |this| this.child(status_badge(state))),
                     )
-                    .child(muted(format!("{} · {}", kind_label(&row.kind), row.id)).text_xs())
+                    .child(muted(kind_label(&row.kind)).text_xs())
                     .child(muted(if state == Activity::NotConnected {
                         "No API key yet. Get a free key from the provider and paste it below.".to_string()
                     } else {
@@ -1018,7 +1008,7 @@ impl Shell {
                     .flex_col()
                     .gap_1()
                     .child(section_title("Use in auto"))
-                    .child(muted("When off, model=auto skips this provider. Requests that name its models still work.").text_xs()),
+                    .child(muted("When off, Auto skips this provider. Requests that name its models still work.").text_xs()),
             )
             .child(switch("provider-auto", auto, !self.busy).when(!self.busy, |this| {
                 this.on_click(cx.listener(move |shell, _, _, cx| {
@@ -1078,7 +1068,7 @@ impl Shell {
                 (Activity::Inactive, "Unavailable")
             } else {
                 match stat.map(|stat| stat.last_outcome.as_str()) {
-                    Some("success") => (Activity::Active, "Working"),
+                    Some("success") => (Activity::Active, ""),
                     Some(_) => (Activity::Degraded, "Failing"),
                     None => (Activity::Unknown, "Not used yet"),
                 }
@@ -1087,10 +1077,10 @@ impl Shell {
             table_row()
                 .child(cell(0.).child(model.to_string()))
                 .when(!self.compact, |this| {
-                    this.child(cell(130.).text_color(col(MUTED)).child(stat.and_then(|stat| stat.latency_ms).map(|ms| format!("{:.1} s", ms as f64 / 1000.)).unwrap_or_else(|| "—".into())))
+                    this.child(cell(130.).text_color(col(MUTED)).child(stat.and_then(|stat| stat.latency_ms).map(|ms| duration_label(ms as i64)).unwrap_or_else(|| "—".into())))
                         .child(cell(100.).text_color(col(MUTED)).child(if in_auto { "Yes" } else { "—" }))
                 })
-                .child(cell(if self.compact { 140. } else { 150. }).flex().child(labeled_badge(state, label)))
+                .child(cell(if self.compact { 140. } else { 150. }).flex().when(!label.is_empty(), |this| this.child(labeled_badge(state, label))))
         });
         div()
             .flex()
@@ -1244,7 +1234,7 @@ impl Shell {
             .flex_col()
             .gap_4()
             .child(section("Theme", "Light, dark, or follow the system appearance.").child(theme_row))
-            .child(section("Web chat order", "model=auto tries the web chats from top to bottom, then the API models. Click a chat to pick the model it uses. Applies within about 30 seconds.").child(div().flex().flex_col().gap_2().children(order_rows).children(order.is_empty().then(|| muted("Loading…")))))
+            .child(section("Web chat order", "Auto tries the web chats from top to bottom, then the API models. Click a chat to pick the model it uses.").child(div().flex().flex_col().gap_2().children(order_rows).children(order.is_empty().then(|| muted("Loading…")))))
             .child(section("Coding agents", "Applied to requests from Claude Code, Codex, pi, OpenCode and other agents that send tools.").children(agent_rows))
             .into_any_element()
     }
@@ -1528,7 +1518,7 @@ impl Shell {
                             .gap_1()
                             .child(section_title(if locked_keyring { "Saved keys are locked" } else { "API keys are locked" }))
                             .child(muted(if locked_keyring {
-                                "The available encryption secret cannot open the saved keys. Unlock the system keyring or restore the original ACCOUNTS_SECRET, then check again. If the secret is lost, bun run account init --reset backs up the encrypted vault so you can add your API keys again."
+                                "The current encryption secret cannot open the saved keys. Unlock the system keyring, then check again. If the secret is lost, run bun run account init --reset in the project folder: it backs up the locked keys so you can add them again."
                             } else {
                                 "Create an encryption secret in the system keyring so API keys can be saved. Restart the API afterwards."
                             }).text_xs()),
@@ -1589,7 +1579,7 @@ impl Shell {
             .child(divider())
             .child(stat_tile("Success rate", summary.success_percent.map(|percent| format!("{percent}%")).unwrap_or_else(|| "—".into()), None))
             .child(divider())
-            .child(stat_tile("Median first answer", summary.median_latency_ms.map(|ms| format!("{:.1} s", ms as f64 / 1000.)).unwrap_or_else(|| "—".into()), None))
+            .child(stat_tile("Median first answer", summary.median_latency_ms.map(duration_label).unwrap_or_else(|| "—".into()), None))
             .child(divider())
             .child(stat_tile("Providers online", format!("{online}"), Some((format!("of {}", status.providers.len()), MUTED))))
     }
@@ -1669,9 +1659,9 @@ impl Shell {
                         .children(request.error.clone().map(|error| div().text_xs().text_color(col(RED)).child(error.chars().take(120).collect::<String>()))),
                 )
                 .when(!compact, |this| {
-                    this.child(cell(100.).text_color(col(MUTED)).child(request.latency_ms.map(|latency| format!("{latency} ms")).unwrap_or_else(|| "—".into())))
+                    this.child(cell(100.).text_color(col(MUTED)).child(request.latency_ms.map(|ms| duration_label(ms as i64)).unwrap_or_else(|| "—".into())))
                 })
-                .child(cell(if compact { 120. } else { 130. }).flex().child(labeled_badge(if ok { Activity::Active } else { Activity::Inactive }, if ok { "Success" } else { "Failed" })));
+                .child(cell(if compact { 120. } else { 130. }).flex().when(!ok, |this| this.child(labeled_badge(Activity::Inactive, "Failed"))));
             std::iter::once(row.into_any_element()).chain(open.then(|| self.render_decision().into_any_element()))
         });
         div()
