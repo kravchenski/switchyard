@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""Science deck kit: fetch 3D models, list their parts, check a deck.json and build the HTML pages."""
+import base64
+import json
+import os
+import re
+import struct
+import sys
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TEMPLATE = HERE / "template.html"
+AGENT = "switchyard-decks/1.0"
+MAX_MODEL_BYTES = 60 * 1024 * 1024
+CITE = re.compile(r"\[([a-z0-9_-]+)\]", re.I)
+NUMBER = re.compile(r"\d[\d,.]*\s?(%|°|mm|cm|ml|mg|kg|bpm|mmhg|l/min|ms|s|years?|k?m|x)?", re.I)
+
+
+def get(url, limit=MAX_MODEL_BYTES):
+    request = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise SystemExit(f"{url} is larger than {limit // (1024 * 1024)} MB")
+    return data
+
+
+def glb_names(path):
+    data = Path(path).read_bytes()
+    if data[:4] != b"glTF":
+        return []
+    length = struct.unpack("<I", data[12:16])[0]
+    doc = json.loads(data[20:20 + length])
+    meshes = doc.get("meshes", [])
+    names = []
+    for node in doc.get("nodes", []):
+        if "mesh" in node:
+            names.append(node.get("name") or meshes[node["mesh"]].get("name") or f"mesh {node['mesh']}")
+    return names
+
+
+def pdb_names(path):
+    return sorted({line[76:78].strip() or line[12:14].strip() for line in Path(path).read_text(errors="ignore").splitlines() if line.startswith(("ATOM", "HETATM"))})
+
+
+def part_names(path):
+    return pdb_names(path) if str(path).lower().endswith(".pdb") else glb_names(path)
+
+
+BP3D = "https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/"
+BP3D_ZIP = "partof_BP3D_4.0_obj_99.zip"
+BP3D_CREDIT = "BodyParts3D, \u00a9 The Database Center for Life Science licensed under CC Attribution 4.0 International"
+
+
+def bp3d_cache():
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "switchyard-decks" / "bp3d"
+    cache.mkdir(parents=True, exist_ok=True)
+    for name, limit in [("partof_element_parts.txt", 5_000_000), ("partof_inclusion_relation_list.txt", 5_000_000), (BP3D_ZIP, 200_000_000)]:
+        if not (cache / name).is_file():
+            print(f"Downloading {name} from BodyParts3D once", file=sys.stderr)
+            (cache / name).write_bytes(get(BP3D + name, limit))
+    return cache
+
+
+def read_obj(text):
+    positions, faces = [], []
+    for line in text.splitlines():
+        if line.startswith("v "):
+            x, y, z = map(float, line.split()[1:4])
+            positions.append((x, y, z))
+        elif line.startswith("f "):
+            ids = [int(part.split("/")[0]) for part in line.split()[1:]]
+            ids = [i - 1 if i > 0 else len(positions) + i for i in ids]
+            faces.extend((ids[0], ids[k], ids[k + 1]) for k in range(1, len(ids) - 1))
+    normals = [[0.0, 0.0, 0.0] for _ in positions]
+    for a, b, c in faces:
+        pa, pb, pc = positions[a], positions[b], positions[c]
+        u = (pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2])
+        v = (pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2])
+        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        for i in (a, b, c):
+            normals[i][0] += n[0]; normals[i][1] += n[1]; normals[i][2] += n[2]
+    for n in normals:
+        length = (n[0] ** 2 + n[1] ** 2 + n[2] ** 2) ** 0.5 or 1.0
+        n[0] /= length; n[1] /= length; n[2] /= length
+    return positions, normals, faces
+
+
+def write_glb(path, parts):
+    blob = bytearray()
+    views, accessors, meshes, nodes = [], [], [], []
+
+    def add(data, target, component, kind, count, bounds=None):
+        while len(blob) % 4:
+            blob.append(0)
+        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(data), "target": target})
+        blob.extend(data)
+        accessor = {"bufferView": len(views) - 1, "componentType": component, "count": count, "type": kind}
+        if bounds:
+            accessor["min"], accessor["max"] = bounds
+        accessors.append(accessor)
+        return len(accessors) - 1
+
+    for name, (positions, normals, faces) in parts:
+        if not faces:
+            continue
+        bounds = ([min(p[i] for p in positions) for i in range(3)], [max(p[i] for p in positions) for i in range(3)])
+        pos = add(struct.pack(f"<{len(positions) * 3}f", *[c for p in positions for c in p]), 34962, 5126, "VEC3", len(positions), bounds)
+        nor = add(struct.pack(f"<{len(normals) * 3}f", *[c for n in normals for c in n]), 34962, 5126, "VEC3", len(normals))
+        idx = add(struct.pack(f"<{len(faces) * 3}I", *[i for f in faces for i in f]), 34963, 5125, "SCALAR", len(faces) * 3)
+        meshes.append({"name": name, "primitives": [{"attributes": {"POSITION": pos, "NORMAL": nor}, "indices": idx, "material": 0}]})
+        nodes.append({"name": name, "mesh": len(meshes) - 1})
+    nodes.append({"name": "root", "children": list(range(len(nodes))), "rotation": [-0.7071068, 0, 0, 0.7071068]})
+    doc = {
+        "asset": {"version": "2.0", "generator": AGENT, "copyright": BP3D_CREDIT},
+        "scene": 0, "scenes": [{"nodes": [len(nodes) - 1]}], "nodes": nodes, "meshes": meshes,
+        "materials": [{"pbrMetallicRoughness": {"baseColorFactor": [0.82, 0.78, 0.76, 1], "metallicFactor": 0, "roughnessFactor": 0.6}, "doubleSided": True}],
+        "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(blob)}],
+    }
+    text = json.dumps(doc, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    while len(blob) % 4:
+        blob.append(0)
+    out = struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(text) + 8 + len(blob)) + struct.pack("<I", len(text)) + b"JSON" + text + struct.pack("<I", len(blob)) + b"BIN\0" + bytes(blob)
+    Path(path).write_bytes(out)
+
+
+def bp3d(organ, target):
+    import zipfile
+    cache = bp3d_cache()
+    rows = [line.split("\t") for line in (cache / "partof_element_parts.txt").read_text().splitlines()[1:] if line.count("\t") >= 2]
+    concepts = {}
+    for concept, name, element in rows:
+        concepts.setdefault((concept, name), []).append(element)
+    wanted = organ.lower()
+    match = [k for k in concepts if k[0].lower() == wanted or k[1].lower() == wanted] or sorted((k for k in concepts if wanted in k[1].lower()), key=lambda k: -len(concepts[k]))[:1]
+    if not match:
+        raise SystemExit(f"BodyParts3D has no structure named {organ!r}")
+    concept = match[0]
+    elements = sorted(set(concepts[concept]))
+    archive = zipfile.ZipFile(cache / BP3D_ZIP)
+    files = {Path(n).stem: n for n in archive.namelist() if n.endswith(".obj")}
+    parts = []
+    for element in elements:
+        if element not in files:
+            continue
+        text = archive.read(files[element]).decode(errors="ignore")
+        label = re.search(r"English name\s*:\s*(.+)", text)
+        parts.append(((label.group(1).strip() if label else element).lower(), read_obj(text)))
+    write_glb(target, parts)
+    return f"{concept[1]} ({concept[0]}), {BP3D_CREDIT}"
+
+
+def fetch(source, ident, name=None):
+    models = Path("models")
+    models.mkdir(exist_ok=True)
+    if source == "nih":
+        entry = ident if ident.upper().startswith("3DPX-") else f"3DPX-{int(ident):06d}"
+        meta = json.loads(get(f"https://3d.nih.gov/api/entries/{entry}", 5_000_000))
+        published = [s for s in meta["submissions"] if s.get("submissionStatus") == "Published"] or meta["submissions"]
+        submission = published[-1]
+        files = submission.get("inputFiles", []) + [f for run in submission.get("workflowRuns", []) for f in run.get("outputFiles", [])]
+        glb = next((f for f in files if str(f.get("fileFormat", "")).upper() == "GLB" or f["name"].lower().endswith(".glb")), None)
+        if not glb:
+            raise SystemExit(f"{entry} has no GLB file; files: {[f['name'] for f in files]}")
+        target = models / f"{name or entry.lower()}.glb"
+        target.write_bytes(get(f"https://3d.nih.gov/api/files/{glb['fileId']}"))
+        info = submission.get("metadata", {})
+        credit = f"{info.get('title', entry)}, NIH 3D {entry}, {info.get('license', 'see license on 3d.nih.gov')}"
+    elif source == "bp3d":
+        target = models / f"{name or slug(ident)}.glb"
+        credit = bp3d(ident, target)
+    elif source == "pdb":
+        code = re.sub(r"[^0-9A-Za-z]", "", ident).upper()
+        target = models / f"{name or code.lower()}.pdb"
+        target.write_bytes(get(f"https://files.rcsb.org/download/{code}.pdb"))
+        credit = f"PDB {code}, RCSB Protein Data Bank (rcsb.org), CC0"
+    elif source == "url":
+        if not ident.startswith("https://"):
+            raise SystemExit("Only https URLs")
+        suffix = ".pdb" if ident.lower().split("?")[0].endswith(".pdb") else ".glb"
+        target = models / f"{name or 'model'}{suffix}"
+        target.write_bytes(get(ident))
+        credit = f"{ident} (check the license)"
+    else:
+        raise SystemExit("Sources: bp3d <organ>, nih <3DPX-id>, pdb <code>, url <https-url>")
+    names = part_names(target)
+    hint = "one part only: the tour cannot highlight structures; prefer a segmented model (bp3d for human anatomy)" if len(set(names)) < 2 and source != "pdb" else ""
+    print(json.dumps({"src": str(target), "credit": credit, "bytes": target.stat().st_size, "parts": len(set(names)), "names": sorted(set(names))[:120], **({"warning": hint} if hint else {})}, ensure_ascii=False))
+
+
+def cite_ids(value):
+    if isinstance(value, str):
+        return CITE.findall(value)
+    if isinstance(value, dict):
+        return [i for v in value.values() for i in cite_ids(v)]
+    if isinstance(value, list):
+        return [i for v in value for i in cite_ids(v)]
+    return []
+
+
+def check(deck, base):
+    problems = []
+    sources = deck.get("sources", {})
+    for number, slide in enumerate(deck.get("slides", []), 1):
+        where = f"slide {number}"
+        title = slide.get("title", "")
+        if len(title) > 90:
+            problems.append(f"{where}: title is {len(title)} characters; keep it under 90 and make it the takeaway")
+        points = slide.get("points", [])
+        if len(points) > 5:
+            problems.append(f"{where}: {len(points)} points; keep at most 5")
+        for point in points:
+            if len(point.split()) > 22:
+                problems.append(f"{where}: point longer than 22 words: {point[:50]}…")
+        for text in [title, *points, slide.get("label", "")]:
+            if NUMBER.search(CITE.sub("", text)) and not CITE.search(text) and slide.get("type") != "title" and not slide.get("cite"):
+                problems.append(f"{where}: number without a source: {text[:60]}")
+        model = slide.get("model")
+        if model:
+            path = base / model.get("src", "")
+            if not path.is_file():
+                problems.append(f"{where}: model file not found: {model.get('src')}")
+            else:
+                names = part_names(path)
+                for pattern in model.get("parts", {}):
+                    if not any(re.search(pattern, n, re.I) for n in names):
+                        problems.append(f"{where}: part pattern {pattern!r} matches no mesh; names: {', '.join(names[:25])}")
+            if not model.get("credit"):
+                problems.append(f"{where}: model has no credit (source and license)")
+            for step, item in enumerate(slide.get("tour", []), 1):
+                if not item.get("parts"):
+                    problems.append(f"{where}: tour step {step} highlights no parts")
+    for ident in sorted(set(cite_ids(deck.get("slides", [])))):
+        if ident not in sources:
+            problems.append(f"unknown source [{ident}]")
+    for ident in sources:
+        if ident not in cite_ids(deck.get("slides", [])):
+            problems.append(f"source {ident} is never cited")
+    if not any(s.get("type") == "sources" for s in deck.get("slides", [])):
+        problems.append("no sources slide")
+    return problems
+
+
+def page(deck, mode, base, models):
+    assets = {}
+    for src in models:
+        path = base / src
+        if path.is_file():
+            assets[src] = base64.b64encode(path.read_bytes()).decode()
+    data = json.dumps(deck, ensure_ascii=False).replace("</", "<\\/")
+    html = TEMPLATE.read_text()
+    html = html.replace("__TITLE__", re.sub(r"[<>&]", "", deck.get("title", "Deck")))
+    html = html.replace("__MODE__", mode)
+    html = html.replace("__ASSETS__", json.dumps(assets))
+    return html.replace("__DECK__", data)
+
+
+def slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "topic"
+
+
+def build(spec):
+    spec = Path(spec)
+    base = spec.parent
+    deck = json.loads(spec.read_text())
+    problems = check(deck, base)
+    order = []
+    for ident in cite_ids(deck.get("slides", [])):
+        if ident in deck.get("sources", {}) and ident not in order:
+            order.append(ident)
+    deck["citeOrder"] = order
+    topics = base / "topics"
+    written = []
+    sources_slide = {"type": "sources"}
+    for index, slide in enumerate(deck["slides"]):
+        if not slide.get("model"):
+            continue
+        name = f"{index + 1:02d}-{slug(slide.get('slug') or slide.get('title', 'topic'))}.html"
+        slide["page"] = f"topics/{name}"
+        topic = {**deck, "slides": [slide, sources_slide]}
+        own = [i for i in order if i in cite_ids(slide)]
+        topic["citeOrder"] = own
+        topic["sources"] = {i: deck["sources"][i] for i in own}
+        topics.mkdir(exist_ok=True)
+        (topics / name).write_text(page(topic, "topic", base, [slide["model"]["src"]]))
+        written.append(f"topics/{name}")
+    models = sorted({s["model"]["src"] for s in deck["slides"] if s.get("model")})
+    (base / "deck.html").write_text(page(deck, "deck", base, models))
+    written.insert(0, "deck.html")
+    size = sum((base / w).stat().st_size for w in written)
+    print(json.dumps({"written": written, "kb": size // 1024, "problems": problems}, ensure_ascii=False, indent=1))
+    return 1 if problems else 0
+
+
+def main(args):
+    if len(args) >= 3 and args[0] == "fetch":
+        fetch(args[1], args[2], args[3] if len(args) > 3 else None)
+        return 0
+    if len(args) == 2 and args[0] == "parts":
+        print("\n".join(part_names(args[1])))
+        return 0
+    if len(args) == 2 and args[0] == "build":
+        return build(args[1])
+    print(__doc__ + "\n\n  build.py fetch nih|pdb|url <id> [name]\n  build.py parts <model>\n  build.py build deck.json")
+    return 2
+
+
+if __name__ == "__main__":
+    os.umask(0o022)
+    sys.exit(main(sys.argv[1:]))

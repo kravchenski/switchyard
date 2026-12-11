@@ -35,7 +35,9 @@ describe('agent integration setup', () => {
             expect(JSON.parse(await readFile(join(pi, 'settings.json'), 'utf8'))).toEqual({ theme: 'dark', defaultProvider: 'switchyard', defaultModel: 'tokenharbor/muse-ember-1.1:free' });
             const skill = await readFile(join(pi, 'skills', 'switchyard-decks', 'SKILL.md'), 'utf8');
             expect(skill).toStartWith('---\nname: switchyard-decks\n');
-            expect(skill).toContain('python-pptx');
+            expect(skill).toContain('build.py');
+            expect(await readFile(join(pi, 'skills', 'switchyard-decks', 'scripts', 'build.py'), 'utf8')).toStartWith('#!/usr/bin/env python3');
+            expect(await readFile(join(pi, 'skills', 'switchyard-decks', 'scripts', 'template.html'), 'utf8')).toContain('GLTFLoader');
         } finally {
             await rm(home, { recursive: true, force: true });
         }

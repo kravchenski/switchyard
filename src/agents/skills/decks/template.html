@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..800;1,6..96,400..600&family=Archivo:wght@400;500;600&display=swap">
+<style>
+:root{--paper:#F4F0E8;--ink:#1C1B18;--muted:#77726A;--line:#1C1B18;--rule:#CFC8BB;--accent:#A3302A;--display:"Bodoni Moda","Didot","Bodoni 72",Georgia,serif;--text:"Archivo","Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--paper);color:var(--ink);font-family:var(--text);-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+a{color:inherit}
+.slide{position:absolute;inset:0;display:none;flex-direction:column;padding:28px 48px 24px}
+.slide.on{display:flex}
+.head{display:grid;grid-template-columns:1fr 1fr auto;gap:24px;font:600 10.5px/1 var(--text);letter-spacing:.16em;text-transform:uppercase;padding-bottom:12px}
+.body{flex:1;min-height:0;display:grid;padding-top:28px}
+.cover{align-content:end;padding-bottom:4vh}
+.cover h1{font:500 clamp(56px,9vw,148px)/.86 var(--display);text-transform:uppercase;letter-spacing:-.01em;max-width:12ch}
+.cover .latin{font:italic 400 clamp(20px,2vw,30px)/1.2 var(--display);margin-top:20px}
+.thick{border:0;border-top:2.5px solid var(--line);margin:22px 0 14px;max-width:46ch}
+.cover .by{font:600 10.5px/1.6 var(--text);letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+h2{font:500 clamp(30px,3.6vw,54px)/1.02 var(--display);letter-spacing:-.01em;text-wrap:balance}
+.claim{grid-template-columns:5fr 6fr;gap:6vw;align-content:start}
+.paras{border-top:1px solid var(--line)}
+.paras p{font:400 clamp(15px,1.3vw,19px)/1.5 var(--text);padding:14px 0;border-bottom:1px solid var(--rule);max-width:52ch}
+sup{font:600 .66em var(--text);color:var(--accent);margin-left:1px}
+h2 sup,.caption sup{font-size:13px;font-style:normal;margin-left:4px}
+.figure{grid-template-columns:5fr 6fr;gap:6vw;align-content:center}
+.value{font:500 clamp(96px,15vw,240px)/.8 var(--display);letter-spacing:-.03em}
+.value i{font:italic 400 .22em var(--display);letter-spacing:0;margin-left:.2em}
+.figure .caption{font:italic 400 clamp(17px,1.6vw,24px)/1.4 var(--display);max-width:32ch;margin-top:20px}
+.chart{display:grid;grid-template-rows:1fr auto;gap:10px;min-height:46vh}
+.bars{display:flex;align-items:end;gap:4%;border-bottom:1px solid var(--line)}
+.bar{flex:1;background:var(--ink);opacity:.82;position:relative;min-height:1px}.bar.hi{background:var(--accent);opacity:1}
+.bar b{position:absolute;top:-20px;left:0;right:0;text-align:center;font:500 12px var(--text)}
+.cats{display:flex;gap:4%}.cats span{flex:1;text-align:center;font:600 10px/1.3 var(--text);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+ol.sources{columns:2;column-gap:48px;list-style:none;counter-reset:s;border-top:1px solid var(--line);padding-top:6px;overflow:auto}
+ol.sources li{counter-increment:s;break-inside:avoid;font:400 13px/1.45 var(--text);padding:9px 0 9px 28px;border-bottom:1px solid var(--rule);position:relative}
+ol.sources li::before{content:counter(s);position:absolute;left:0;top:9px;font:600 11px var(--text);color:var(--accent)}
+.nav{position:absolute;right:48px;bottom:18px;display:flex;gap:18px;font:600 10.5px var(--text);letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.nav button:hover{color:var(--ink)}
+.plate{grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr);gap:40px;min-height:0}
+.stage{position:relative;min-height:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.leaders{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.leaders line{stroke:var(--ink);stroke-width:.8}
+.leaders circle{fill:var(--ink)}
+.labels{position:absolute;inset:0;pointer-events:none}
+.labels span{position:absolute;transform:translateY(-50%);font:italic 400 14px/1.15 var(--display);white-space:nowrap}
+
+.labels span.on{color:var(--accent)}
+.status{position:absolute;inset:0;display:grid;place-items:center;font:italic 400 18px var(--display);color:var(--muted)}
+.controls{position:absolute;left:0;bottom:12px;display:flex;align-items:center;gap:22px;font:600 10px var(--text);letter-spacing:.16em;text-transform:uppercase}
+.controls label{display:flex;align-items:center;gap:10px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:110px;height:13px;background:linear-gradient(var(--ink),var(--ink)) center/100% 1px no-repeat}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:9px;height:9px;border-radius:50%;background:var(--ink)}
+input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:50%;background:var(--ink)}
+.axis button{font:600 10px var(--text);letter-spacing:.16em;text-transform:uppercase;color:var(--muted);padding:2px 3px}
+.axis button.on{color:var(--ink);box-shadow:inset 0 -1px var(--ink)}
+.credit{position:absolute;right:0;bottom:12px;max-width:55%;text-align:right;font:400 10.5px/1.35 var(--text);color:var(--muted)}
+.text{display:flex;flex-direction:column;min-height:0;overflow:auto;scrollbar-width:none;padding-right:4px}
+.name{font:500 clamp(40px,4.8vw,78px)/.88 var(--display);text-transform:uppercase;letter-spacing:-.01em}
+.text .latin{font:italic 400 20px/1.2 var(--display);margin-top:10px}
+.text .thick{margin:16px 0 14px;max-width:none}
+.lead{font:600 15px/1.4 var(--text);margin-bottom:8px}
+.drop{font:400 14px/1.55 var(--text)}
+.drop::first-letter{float:left;font:500 52px/.82 var(--display);margin:4px 8px 0 0}
+.tour{list-style:none;margin-top:18px;border-top:1px solid var(--line)}
+.tour li{border-bottom:1px solid var(--rule)}
+.tour button{display:grid;grid-template-columns:34px 1fr;width:100%;padding:10px 0;color:var(--muted)}
+.tour button b{font:500 15px/1.3 var(--display)}
+.tour button span{font:400 13.5px/1.45 var(--text)}
+.tour button strong{display:block;font:600 13.5px/1.35 var(--text)}
+.tour li.on button{color:var(--ink)}.tour li.on b{color:var(--accent)}
+.legend{margin-top:20px}
+.legend h4,.index summary{font:600 10px var(--text);letter-spacing:.16em;text-transform:uppercase;padding-bottom:8px;border-bottom:1px solid var(--line);list-style:none;cursor:pointer}
+.legend button{display:grid;grid-template-columns:16px 1fr;gap:8px;align-items:baseline;width:100%;padding:7px 0;border-bottom:1px solid var(--rule);font:400 13px/1.35 var(--text)}
+.legend button i{width:9px;height:9px;border-radius:50%;box-shadow:inset 0 0 0 1px rgb(0 0 0 / .35)}
+.legend button.on{color:var(--accent)}
+.legend button small{grid-column:2;font-size:12.5px;line-height:1.45;color:var(--ink)}
+.index{margin-top:18px}
+.index div{columns:2;column-gap:20px;padding-top:6px}
+.index button{display:block;width:100%;font:400 11.5px/1.35 var(--text);padding:3px 0;color:var(--muted);break-inside:avoid}
+.index button:hover,.index button.on{color:var(--ink)}
+.more{font:600 10.5px var(--text);letter-spacing:.16em;text-transform:uppercase;margin-top:16px;text-decoration:none;border-bottom:1px solid var(--ink);align-self:start}
+body.topic .nav{display:none}
+.cover h1,.name,.value,h2{font-optical-sizing:none;font-variation-settings:"opsz" 24}
+@media (max-width:900px){.slide{padding:20px}.plate,.claim,.figure{grid-template-columns:1fr}.stage{min-height:56vh}html,body{overflow:auto}.slide.on{position:relative;min-height:100%}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body class="__MODE__">
+<script type="application/json" id="deck">__DECK__</script>
+<script type="application/json" id="assets">__ASSETS__</script>
+<main id="root"></main>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { PDBLoader } from 'three/addons/loaders/PDBLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const deck = JSON.parse(document.getElementById('deck').textContent);
+const assets = JSON.parse(document.getElementById('assets').textContent);
+for (const [key, value] of Object.entries(deck.theme || {})) document.documentElement.style.setProperty(`--${key}`, value);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+const topicPage = document.body.classList.contains('topic');
+const order = [...(deck.citeOrder || [])];
+const esc = text => String(text ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const cite = text => esc(text).replace(/\[([a-z0-9_-]+)\]/gi, (_, id) => {
+  if (!deck.sources?.[id]) return '';
+  if (!order.includes(id)) order.push(id);
+  return `<sup>${order.indexOf(id) + 1}</sup>`;
+});
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+const PALETTE = ['#B5473E', '#D9A08F', '#7E5A55', '#C9B79C', '#5E7391', '#9FB0BF', '#B99560', '#7F8C70'];
+const ANATOMY = [[/valve|leaflet|cusp|chorda|fibrous|ring|cartilage|bone|tendon/i, '#EAE0CC'], [/^wall|myocard|papillary|muscle|septum/i, '#D49A8C'], [/vein|sinus|vena|right atrium|right ventricle|pulmonary trunk|cavity of right/i, '#56709E'], [/arter|aort|left atrium|left ventricle|cavity of left/i, '#B13A33'], [/papillary|muscle|myocard|wall|septum/i, '#D49A8C'], [/nerve|ganglion/i, '#D8B44A'], [/fat|adipose/i, '#E3CD8A']];
+const anatomyColor = name => (ANATOMY.find(([re]) => re.test(name)) || [null, '#BFA9A0'])[1];
+
+function bytes(src) {
+  const data = assets[src];
+  if (!data) return null;
+  const raw = atob(data);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out.buffer;
+}
+
+async function loadModel(model) {
+  const buffer = bytes(model.src) ?? await (await fetch(model.src)).arrayBuffer();
+  if (/\.pdb$/i.test(model.src)) return pdbGroup(new PDBLoader().parse(new TextDecoder().decode(buffer)), model);
+  const loader = new GLTFLoader();
+  const draco = new DRACOLoader();
+  draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+  loader.setDRACOLoader(draco);
+  return (await loader.parseAsync(buffer, '')).scene;
+}
+
+function pdbGroup(pdb, model) {
+  const group = new THREE.Group();
+  const atoms = pdb.geometryAtoms, p = atoms.attributes.position;
+  const sphere = new THREE.SphereGeometry(model.atomRadius ?? 0.35, 16, 12);
+  const elements = new Map();
+  for (let i = 0; i < p.count; i++) {
+    const element = pdb.json.atoms[i][4];
+    if (!elements.has(element)) elements.set(element, []);
+    elements.get(element).push(i);
+  }
+  const m = new THREE.Matrix4();
+  for (const [element, indices] of elements) {
+    const color = new THREE.Color().fromBufferAttribute(atoms.attributes.color, indices[0]);
+    const mesh = new THREE.InstancedMesh(sphere, new THREE.MeshStandardMaterial({ color }), indices.length);
+    indices.forEach((atom, k) => mesh.setMatrixAt(k, m.makeTranslation(p.getX(atom), p.getY(atom), p.getZ(atom))));
+    mesh.name = element;
+    group.add(mesh);
+  }
+  return group;
+}
+
+function partConfig(model, name) {
+  for (const [pattern, config] of Object.entries(model.parts || {})) if (new RegExp(pattern, 'i').test(name)) return config;
+  return null;
+}
+
+function collectParts(object, model) {
+  const parts = new Map();
+  let colorIndex = 0;
+  object.traverse(node => {
+    if (!node.isMesh) return;
+    const name = node.name || node.parent?.name || `part ${parts.size + 1}`;
+    const plain = name.replace(/_\d+$/, '').replace(/[_.]+/g, ' ').trim();
+    const config = partConfig(model, plain) || partConfig(model, (node.parent?.name || '').replace(/[_.]+/g, ' '));
+    const label = config?.label || plain.charAt(0).toUpperCase() + plain.slice(1);
+    const recolor = model.recolor || model.palette === 'anatomy' || config?.color;
+    const color = config?.color || (model.palette === 'anatomy' ? anatomyColor(plain) : PALETTE[colorIndex++ % PALETTE.length]);
+    const materials = (Array.isArray(node.material) ? node.material : [node.material]).map(material => {
+      const copy = material.clone();
+      if (recolor) { copy.color = new THREE.Color(color); if (model.recolor) copy.map = null; }
+      copy.roughness = 0.72; copy.metalness = 0; copy.side = THREE.DoubleSide;
+      return copy;
+    });
+    node.material = Array.isArray(node.material) ? materials : materials[0];
+    if (!parts.has(label)) parts.set(label, { label, plain, info: config?.info || '', key: Boolean(config), meshes: [], color: materials[0].color?.getStyle?.() || '#999' });
+    parts.get(label).meshes.push(node);
+    node.userData.part = label;
+    node.userData.home = node.position.clone();
+  });
+  return parts;
+}
+
+function placeLabels(items, height) {
+  for (const side of ['l', 'r']) {
+    const list = items.filter(i => i.side === side).sort((a, b) => a.y - b.y);
+    let last = 14;
+    for (const item of list) { item.ly = Math.max(item.y, last + 22); last = item.ly; }
+    const overflow = last - (height - 48);
+    if (overflow > 0) list.forEach(item => { item.ly -= overflow; });
+  }
+}
+
+async function mountPlate(stage, aside, slide) {
+  const model = slide.model;
+  stage.insertAdjacentHTML('afterbegin', '<div class="status">Preparing the specimen…</div>');
+  let object;
+  try { object = await loadModel(model); }
+  catch (error) { stage.querySelector('.status').textContent = `The model could not be loaded: ${error.message}`; return; }
+  stage.querySelector('.status').remove();
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.localClippingEnabled = true;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  stage.prepend(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  const key = new THREE.DirectionalLight('#fff8ee', 1.6); key.position.set(-3, 5, 4); scene.add(key);
+
+  const box0 = new THREE.Box3().setFromObject(object);
+  object.position.sub(box0.getCenter(new THREE.Vector3()));
+  const root = new THREE.Group(); root.add(object);
+  root.scale.setScalar(4 / (box0.getSize(new THREE.Vector3()).length() || 1));
+  if (model.rotate) root.rotation.set(...model.rotate.map(d => d * Math.PI / 180));
+  scene.add(root);
+  root.updateMatrixWorld(true);
+
+  const clip = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 10);
+  const parts = collectParts(object, model);
+  const ghost = (model.ghost || (model.palette === 'anatomy' ? ['^cavity', '^wall'] : [])).map(x => new RegExp(x, 'i'));
+  for (const part of parts.values()) part.ghost = ghost.some(re => re.test(part.plain));
+  for (const part of parts.values()) part.meshes.forEach(mesh => (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach(m => { m.clippingPlanes = [clip]; }));
+  const center = new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3());
+  for (const part of parts.values()) {
+    const box = new THREE.Box3(); part.meshes.forEach(mesh => box.expandByObject(mesh));
+    part.box = box; part.center = box.getCenter(new THREE.Vector3());
+    const dir = part.center.clone().sub(center);
+    part.meshes.forEach(mesh => {
+      const target = mesh.getWorldPosition(new THREE.Vector3()).add(dir.lengthSq() > 1e-6 ? dir.clone().normalize() : new THREE.Vector3());
+      mesh.userData.out = mesh.parent.worldToLocal(target).sub(mesh.position);
+    });
+  }
+
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 200);
+  const view = model.view || [30, 12, 6.2];
+  const place = (az, el, dist) => {
+    const a = az * Math.PI / 180, e = el * Math.PI / 180;
+    return center.clone().add(new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)).multiplyScalar(dist));
+  };
+  camera.position.copy(place(...view));
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.copy(center); controls.enableDamping = true;
+
+  const all = [...parts.values()].sort((a, b) => a.label.localeCompare(b.label));
+  const keyed = all.filter(p => p.key);
+  const legend = aside.querySelector('.legend');
+  if (keyed.length) legend.innerHTML = `<h4>Legend</h4>${keyed.map(p => `<button data-part="${esc(p.label)}"><i style="background:${p.color}"></i>${esc(p.label)}</button>`).join('')}`;
+  const index = aside.querySelector('.index');
+  if (all.length > 1) index.innerHTML = `<details><summary>Index of ${all.length} structures</summary><div>${all.map(p => `<button data-part="${esc(p.label)}">${esc(p.label)}</button>`).join('')}</div></details>`;
+
+  const svg = stage.querySelector('.leaders'), labelLayer = stage.querySelector('.labels');
+  let selected = null, focus = null, explode = 0, shown = 0;
+  const flyTo = (target, dist) => { focus = { target: target.clone(), pos: target.clone().add(camera.position.clone().sub(controls.target).normalize().multiplyScalar(dist)) }; };
+  function select(labels) {
+    selected = labels?.length ? new Set(labels) : null;
+    for (const part of parts.values()) {
+      const on = !selected || selected.has(part.label);
+      const opacity = !on ? 0.06 : part.ghost && !selected?.has(part.label) ? 0.2 : part.ghost && selected?.has(part.label) ? 0.55 : 1;
+      part.meshes.forEach(mesh => (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach(m => { m.transparent = opacity < 1; m.opacity = opacity; m.depthWrite = opacity === 1; }));
+    }
+    aside.querySelectorAll('[data-part]').forEach(b => {
+      const on = Boolean(selected?.has(b.dataset.part));
+      b.classList.toggle('on', on);
+      b.querySelector('small')?.remove();
+      const info = parts.get(b.dataset.part)?.info;
+      if (on && info && b.closest('.legend')) b.insertAdjacentHTML('beforeend', `<small>${cite(info)}</small>`);
+    });
+  }
+  const matchLabels = patterns => all.filter(p => patterns.some(x => new RegExp(x, 'i').test(p.label) || p.meshes.some(m => new RegExp(x, 'i').test(m.name.replace(/[_.]+/g, ' '))))).map(p => p.label);
+  aside.addEventListener('click', e => { const b = e.target.closest('[data-part]'); if (b) select(selected?.size === 1 && selected.has(b.dataset.part) ? null : [b.dataset.part]); });
+  const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();
+  const pick = e => {
+    const r = renderer.domElement.getBoundingClientRect();
+    pointer.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+    ray.setFromCamera(pointer, camera);
+    return ray.intersectObject(root, true).find(hit => hit.object.userData.part && (!selected || selected.has(hit.object.userData.part)));
+  };
+  let down = null;
+  renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener('pointerup', e => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+    const hit = pick(e);
+    select(hit ? [hit.object.userData.part] : null);
+  });
+  renderer.domElement.addEventListener('dblclick', e => {
+    const hit = pick(e);
+    if (hit) { const p = parts.get(hit.object.userData.part); flyTo(p.center, Math.max(1.6, p.box.getSize(new THREE.Vector3()).length() * 2.4)); }
+  });
+  stage.querySelector('[data-explode]')?.addEventListener('input', e => { explode = e.target.value / 100; });
+  let axis = 'x';
+  const section = stage.querySelector('[data-section]');
+  const setSection = () => {
+    clip.normal.set(...{ x: [-1, 0, 0], y: [0, -1, 0], z: [0, 0, -1] }[axis]);
+    const box = new THREE.Box3().setFromObject(root);
+    clip.constant = box.min[axis] - 0.01 + (box.max[axis] - box.min[axis] + 0.02) * section.value / 100;
+  };
+  section.addEventListener('input', setSection);
+  stage.querySelectorAll('[data-axis]').forEach(b => b.addEventListener('click', () => {
+    axis = b.dataset.axis; stage.querySelectorAll('[data-axis]').forEach(x => x.classList.toggle('on', x === b)); setSection();
+  }));
+  setSection();
+
+  const steps = [...aside.querySelectorAll('.tour li')];
+  let step = -1;
+  const go = i => {
+    if (!slide.tour?.length) return;
+    step = Math.max(0, Math.min(slide.tour.length - 1, i));
+    const s = slide.tour[step];
+    steps.forEach((li, k) => li.classList.toggle('on', k === step));
+    const labels = matchLabels(s.parts || []);
+    select(labels);
+    if (labels.length) {
+      const box = new THREE.Box3(); labels.forEach(l => box.union(parts.get(l).box));
+      flyTo(box.getCenter(new THREE.Vector3()).lerp(center, 0.5), Math.max(4.5, box.getSize(new THREE.Vector3()).length() * 2.2));
+    }
+    if (s.explode !== undefined) { explode = s.explode; const r = stage.querySelector('[data-explode]'); if (r) r.value = s.explode * 100; }
+  };
+  aside.querySelector('.tour')?.addEventListener('click', e => { const li = e.target.closest('li'); if (li) go(steps.indexOf(li)); });
+  if (topicPage) addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') go(step + 1);
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') go(step - 1);
+  });
+
+  select(null);
+  const resize = () => { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
+  new ResizeObserver(resize).observe(stage); resize();
+  const v = new THREE.Vector3(), ink = css('ink');
+  renderer.setAnimationLoop(() => {
+    if (!stage.offsetParent) return;
+    shown += (explode - shown) * 0.12;
+    for (const part of parts.values()) part.meshes.forEach(mesh => mesh.position.copy(mesh.userData.home).addScaledVector(mesh.userData.out, shown * 1.2));
+    if (focus) {
+      controls.target.lerp(focus.target, 0.08); camera.position.lerp(focus.pos, 0.08);
+      if (camera.position.distanceTo(focus.pos) < 0.01) focus = null;
+    }
+    controls.update();
+    renderer.render(scene, camera);
+    const w = stage.clientWidth, h = stage.clientHeight;
+    const named = (selected ? [...selected].map(l => parts.get(l)) : keyed).slice(0, 9);
+    const items = named.map(part => {
+      v.copy(part.center).project(camera);
+      const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h;
+      return { part, x, y, side: x < w / 2 ? 'l' : 'r' };
+    });
+    placeLabels(items, h);
+    labelLayer.innerHTML = items.map(i => `<span class="${i.side}${selected?.size === 1 ? ' on' : ''}" style="${i.side === 'l' ? 'left:0' : 'right:0'};top:${i.ly}px">${esc(i.part.label)}</span>`).join('');
+    const spans = labelLayer.children;
+    svg.innerHTML = items.map((i, k) => {
+      const lx = i.side === 'l' ? spans[k].offsetWidth + 8 : w - spans[k].offsetWidth - 8;
+      return `<line x1="${i.x}" y1="${i.y}" x2="${lx}" y2="${i.ly}" stroke="${ink}"/><circle cx="${i.x}" cy="${i.y}" r="2.2"/>`;
+    }).join('');
+  });
+}
+
+function plateHtml(slide) {
+  const model = slide.model;
+  const text = (slide.points || []).join(' ');
+  const tour = slide.tour?.length ? `<ol class="tour">${slide.tour.map((s, i) => `<li><button><b>${ROMAN[i] || i + 1}.</b><span><strong>${esc(s.title)}</strong>${cite(s.text)}</span></button></li>`).join('')}</ol>` : '';
+  const more = slide.page && !topicPage ? `<a class="more" href="${esc(slide.page)}">Open the full plate</a>` : '';
+  return `<div class="body plate"><div class="stage" data-stage>
+      <svg class="leaders"></svg><div class="labels"></div>
+      <div class="controls"><label>Explode <input type="range" min="0" max="100" value="0" data-explode></label><label>Section <input type="range" min="0" max="100" value="100" data-section></label><span class="axis">${['x', 'y', 'z'].map((a, i) => `<button data-axis="${a}" class="${i ? '' : 'on'}">${a}</button>`).join('')}</span></div>
+      <div class="credit">${esc(model.credit || '')}</div>
+    </div>
+    <aside class="text">
+      <div class="name">${esc(model.name || slide.title)}</div>${model.latin ? `<div class="latin">${esc(model.latin)}</div>` : ''}
+      <hr class="thick">
+      <p class="lead">${cite(slide.title)}</p>
+      ${text || model.intro ? `<p class="drop">${cite(text || model.intro)}</p>` : ''}
+      ${tour}<div class="legend"></div><div class="index"></div>${more}
+    </aside></div>`;
+}
+
+function chartHtml(chart) {
+  const values = chart.series[0].values;
+  const top = Math.max(...values) || 1;
+  return `<div class="chart"><div class="bars">${values.map((v, i) => `<div class="bar${i === chart.highlight ? ' hi' : ''}" style="height:${v / top * 100}%"><b>${esc(v)}${esc(chart.unit ? ' ' + chart.unit : '')}</b></div>`).join('')}</div><div class="cats">${chart.categories.map(c => `<span>${esc(c)}</span>`).join('')}</div></div>`;
+}
+
+function slideHtml(slide, index, total) {
+  const paras = slide.points?.length ? `<div class="paras">${slide.points.map(p => `<p>${cite(p)}</p>`).join('')}</div>` : '';
+  let body;
+  if (slide.model) body = plateHtml(slide);
+  else if (slide.type === 'title') body = `<div class="body cover"><div><h1>${esc(deck.title)}</h1>${deck.subtitle ? `<div class="latin">${esc(deck.subtitle)}</div>` : ''}<hr class="thick"><div class="by">${esc([deck.author, deck.date].filter(Boolean).join(' · '))}</div></div></div>`;
+  else if (slide.type === 'number') body = `<div class="body figure"><h2>${cite(slide.title)}</h2><div><div class="value">${esc(slide.value)}<i>${esc(slide.unit || '')}</i></div><p class="caption">${cite(slide.label || '')}</p></div></div>`;
+  else if (slide.type === 'sources') body = `<div class="body claim" style="grid-template-columns:1fr;gap:24px"><h2>Sources</h2><ol class="sources">${order.map(id => `<li>${esc(deck.sources[id])}</li>`).join('')}</ol></div>`;
+  else body = `<div class="body claim"><h2>${cite(slide.title)}</h2>${slide.chart ? `<div>${chartHtml(slide.chart)}${paras}</div>` : paras}</div>`;
+  const folio = topicPage ? (slide.section || 'Plate') : `${String(index + 1).padStart(2, '0')}–${String(total).padStart(2, '0')}`;
+  const head = `<div class="head"><span>/ ${esc(deck.kicker || 'Science')}</span><span>/ ${esc(deck.title)}</span><span>/ ${esc(folio)}</span></div>`;
+  return `<section class="slide">${head}${body}</section>`;
+}
+
+const root = document.getElementById('root');
+const list = deck.slides;
+const html = list.map((s, i) => s.type === 'sources' ? '' : slideHtml(s, i, list.length));
+list.forEach((s, i) => { if (s.type === 'sources') html[i] = slideHtml(s, i, list.length); });
+root.innerHTML = html.join('') + (topicPage ? '' : '<div class="nav"><button data-step="-1">Previous</button><button data-step="1">Next</button></div>');
+const sections = [...root.querySelectorAll('.slide')];
+const mounted = new Set();
+function show(i) {
+  const n = Math.max(0, Math.min(sections.length - 1, i));
+  sections.forEach((s, k) => s.classList.toggle('on', k === n));
+  const stage = sections[n].querySelector('[data-stage]');
+  if (stage && !mounted.has(n)) { mounted.add(n); mountPlate(stage, sections[n].querySelector('.text'), list[n]); }
+  if (!topicPage) history.replaceState(null, '', `#${n + 1}`);
+  return n;
+}
+let current = show(Number(location.hash.slice(1)) - 1 || 0);
+root.querySelector('.nav')?.addEventListener('click', e => { const b = e.target.closest('[data-step]'); if (b) current = show(current + Number(b.dataset.step)); });
+if (!topicPage) addEventListener('keydown', e => {
+  if (e.target.closest?.('input')) return;
+  if (['ArrowRight', 'PageDown'].includes(e.key)) current = show(current + 1);
+  if (['ArrowLeft', 'PageUp'].includes(e.key)) current = show(current - 1);
+});
+window.__ready = true;
+</script>
+</body>
+</html>

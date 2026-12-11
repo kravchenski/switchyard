@@ -1,0 +1,77 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+const BUILD = join(import.meta.dir, '..', 'src', 'agents', 'skills', 'decks', 'build.py');
+
+function glb(names: string[]) {
+  const text = JSON.stringify({ asset: { version: '2.0' }, nodes: names.map((name, mesh) => ({ name, mesh })), meshes: names.map(() => ({ primitives: [] })) });
+  const json = Buffer.from(text.padEnd(Math.ceil(text.length / 4) * 4));
+  const header = Buffer.alloc(20);
+  header.write('glTF', 0); header.writeUInt32LE(2, 4); header.writeUInt32LE(20 + json.length, 8); header.writeUInt32LE(json.length, 12); header.write('JSON', 16);
+  return Buffer.concat([header, json]);
+}
+
+async function build(deck: object) {
+  const dir = await mkdtemp(join(tmpdir(), 'switchyard-deck-'));
+  await mkdir(join(dir, 'models'));
+  await writeFile(join(dir, 'models', 'heart.glb'), glb(['Left_Ventricle', 'Aorta']));
+  await writeFile(join(dir, 'deck.json'), JSON.stringify(deck));
+  const run = Bun.spawnSync(['python3', BUILD, 'build', join(dir, 'deck.json')]);
+  return { dir, code: run.exitCode, report: JSON.parse(run.stdout.toString()) };
+}
+
+const topic = (parts: object) => ({ type: 'topic', title: 'Two pumps side by side', points: ['The left ventricle pumps into the aorta [hall]'], model: { src: 'models/heart.glb', credit: 'Heart, NIH 3D, Public Domain', parts }, tour: [{ title: 'Out to the body', text: 'x [hall]', parts: ['aorta'] }] });
+
+describe('science deck kit', () => {
+  test('turns a BodyParts3D organ into one model with a named mesh per structure', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'switchyard-bp3d-'));
+    try {
+      const cache = join(dir, 'cache', 'switchyard-decks', 'bp3d');
+      await mkdir(cache, { recursive: true });
+      await writeFile(join(cache, 'partof_element_parts.txt'), 'concept id\tname\telement file id\nFMA7088\theart\tFJ1\nFMA7088\theart\tFJ2\nFMA1\tliver\tFJ3\n');
+      await writeFile(join(cache, 'partof_inclusion_relation_list.txt'), 'parent id\n');
+      const obj = (name: string) => `# English name : ${name}\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3 4\n`;
+      const zip = Bun.spawnSync(['python3', '-c', `import zipfile,sys;z=zipfile.ZipFile(sys.argv[1],'w');z.writestr('p/FJ1.obj',sys.argv[2]);z.writestr('p/FJ2.obj',sys.argv[3]);z.close()`, join(cache, 'partof_BP3D_4.0_obj_99.zip'), obj('Mitral valve'), obj('Aorta')]);
+      expect(zip.exitCode).toBe(0);
+      const run = Bun.spawnSync(['python3', BUILD, 'fetch', 'bp3d', 'heart'], { cwd: dir, env: { ...process.env, XDG_CACHE_HOME: join(dir, 'cache') } });
+      const report = JSON.parse(run.stdout.toString());
+      expect(report.names).toEqual(['aorta', 'mitral valve']);
+      expect(report.credit).toContain('CC Attribution 4.0');
+      expect(report.warning).toBeUndefined();
+      const parts = Bun.spawnSync(['python3', BUILD, 'parts', join(dir, 'models', 'heart.glb')]).stdout.toString().trim().split('\n');
+      expect(parts).toEqual(['mitral valve', 'aorta']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('builds a deck and one self-contained page per topic', async () => {
+    const { dir, code, report } = await build({ title: 'Heart', sources: { hall: 'Hall (2020). Physiology.' }, slides: [{ type: 'title' }, topic({ 'left.?ventricle': { label: 'Left ventricle' } }), { type: 'sources' }] });
+    try {
+      expect(report.problems).toEqual([]);
+      expect(code).toBe(0);
+      expect(report.written).toEqual(['deck.html', 'topics/02-two-pumps-side-by-side.html']);
+      const page = await readFile(join(dir, 'topics', '02-two-pumps-side-by-side.html'), 'utf8');
+      expect(page).toContain('<body class="topic">');
+      expect(page).toContain('"models/heart.glb": "Z2xURg');
+      expect(page).not.toContain('__DECK__');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('reports unsourced numbers, unknown sources and part names the model does not have', async () => {
+    const { dir, code, report } = await build({ title: 'Heart', sources: {}, slides: [{ type: 'claim', title: 'It beats 100,000 times a day', points: ['see [nobody]'] }, topic({ 'mitral': {} })] });
+    try {
+      expect(code).toBe(1);
+      expect(report.problems.join('\n')).toContain('slide 1: number without a source');
+      expect(report.problems.join('\n')).toContain("part pattern 'mitral' matches no mesh; names: Left_Ventricle, Aorta");
+      expect(report.problems).toContain('unknown source [nobody]');
+      expect(report.problems).toContain('no sources slide');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

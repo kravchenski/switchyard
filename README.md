@@ -148,7 +148,7 @@ claude mcp add --transport http switchyard-browser http://localhost:3260/mcp
 
 **Settings → Connect an agent** in the desktop app registers it for pi, Claude Code, OpenCode and Codex instead.
 
-Connecting pi also makes Meta Muse Ember 1.1 its default model when a provider serves it, and installs the `switchyard-decks` skill: pi then builds presentations as `.pptx` files with python-pptx and checks every slide as a rendered image before handing the deck over.
+Connecting pi also makes Meta Muse Ember 1.1 its default model when a provider serves it, and installs the `switchyard-decks` skill: pi then builds scientific presentations as HTML pages drawn like atlas plates, with a source behind every number and one page per topic around a real 3D model (BodyParts3D anatomy, NIH 3D, RCSB PDB molecules) that can be rotated, exploded, cut in section and toured part by part.
 
 With `GATEWAY_API_KEY` set, add `--header "Authorization: Bearer <GATEWAY_API_KEY>"` and enter the same key in the extension settings. The tool list is remembered, so agents started before Chrome still see the tools; calls fail with a clear message until the extension connects. `GET /v1/gateway/browser` shows whether it is connected.
 
