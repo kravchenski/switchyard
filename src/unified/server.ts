@@ -57,6 +57,7 @@ import { validateCustomProvider, type CustomProvider } from '../providers/custom
 import { AGENT_OPTIONS, type AgentOption } from '../core/settings/gateway-settings.ts';
 import { agentSetupOptions, installAgentIntegrations, loadAvailableModels } from '../agents/setup.ts';
 import { createAdminRoutes, type SecretState } from '../gateway/admin.ts';
+import { askPplxDecider, PPLX_DECIDER } from '../core/decisions/pplx.ts';
 import { createDeepSeekProvider } from '../providers/deepseek/provider.ts';
 import { BrowserHub, type BridgeSocket } from '../browser-bridge/hub.ts';
 import { handleMcpPost } from '../browser-bridge/mcp.ts';
@@ -1013,8 +1014,21 @@ async function completeDecision(messages: ChatMessage[], read: (text: string) =>
     throw new ProviderError(failures.length ? `No decision model answered: ${failures.join('; ')}` : 'No API model is available for decisions', 'unavailable', 503);
 }
 
+const deciderKey = () => process.env.NVIDIA_API_KEY?.split(',')[0]?.trim() || credentialStore.list('nvidia')[0]?.token;
+
+async function decideFirstWithPplx(request: DecisionRequest) {
+    if (!request.model || request.model === PPLX_DECIDER) {
+        try {
+            return { model: PPLX_DECIDER, answers: await askPplxDecider(request, { key: deciderKey }) };
+        } catch (error) {
+            console.warn('Perplexity Decider unavailable, using a chat model:', errorText(error));
+        }
+    }
+    return decide(request, (messages, read) => completeDecision(messages, read, request.model === PPLX_DECIDER ? undefined : request.model));
+}
+
 const toolSelector = new ToolSelector((request, questions) =>
-    decide({ state: { request: request.slice(0, 4_000) }, questions }, (messages, read) => completeDecision(messages, read)).then(result => result.answers));
+    decideFirstWithPplx({ state: { request: request.slice(0, 4_000) }, questions }).then(result => result.answers));
 
 async function handleDecision(c: Context) {
     let request: DecisionRequest;
@@ -1025,7 +1039,7 @@ async function handleDecision(c: Context) {
         return c.json({ error: { message, type } }, status as ContentfulStatusCode);
     }
     try {
-        const { model, answers } = await decide(request, (messages, read) => completeDecision(messages, read, request.model));
+        const { model, answers } = await decideFirstWithPplx(request);
         return c.json({ id: `decision-${crypto.randomUUID()}`, object: 'decision', model, answers });
     } catch (error) {
         const { status, type, message } = toHttpError(error);

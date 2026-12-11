@@ -352,7 +352,7 @@ Each Jev question costs one request to a fast API model, so the savings pay off 
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/v1/decisions` (also `/v1/systemone`) | Decision API in TypeSafe's System One shape: `choice` / `noul` / `boolean` questions answered with probabilities |
+| `POST` | `/v1/decisions` (also `/v1/systemone`) | Decision API in TypeSafe's System One shape: `choice` / `noul` / `boolean` questions answered with probabilities by Perplexity Decider v1.3 on NVIDIA (a chat model when no NVIDIA key works). The same decider picks which tools an agent request keeps |
 | `GET` | `/v1/gateway/decisions` | Recent routing decisions |
 | `GET` | `/v1/gateway/decisions/:id` | One routing decision; request logs carry its `decisionId` |
 | `GET` | `/v1/gateway/status` | Providers, accounts, models, chains, web chat order, recent requests |
