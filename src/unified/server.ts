@@ -284,6 +284,7 @@ export const router = new SmartRouter(registry, parseAutoModels(config.AUTO_MODE
     onDecision: decision => decisions.add(decision),
     firstChunkTimeoutMs: config.AUTO_FIRST_CHUNK_TIMEOUT_MS,
     webFirstChunkTimeoutMs: config.WEB_FIRST_CHUNK_TIMEOUT_MS,
+    hedgeAfterMs: config.AUTO_HEDGE_AFTER_MS,
     autoEnabled: provider => providerSettings.autoEnabled(provider),
     prepareAuto: () => {
         if (chainSettings() !== chainOrder) rebuildAutoChain();

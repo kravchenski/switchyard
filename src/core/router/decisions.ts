@@ -1,4 +1,4 @@
-type RouteOutcome = 'chosen' | 'failed' | 'timeout';
+type RouteOutcome = 'chosen' | 'failed' | 'timeout' | 'cancelled';
 
 export interface RouteAttempt {
   model: string;
