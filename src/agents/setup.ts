@@ -163,7 +163,7 @@ export async function installAgentIntegrations(
         results.push(await updateJsonFile(paths.piSettings, options, 'pi', current => ({ ...current, defaultProvider: PI_PROVIDER, defaultModel: studio ?? DEFAULT_MODEL })));
         results.push(await writeGeneratedFile(paths.piDeckSkill, DECK_SKILL, options, 'pi'));
         results.push(await writeGeneratedFile(join(dirname(paths.piDeckSkill), 'scripts', 'build.py'), DECK_BUILD, options, 'pi'));
-        results.push(await writeGeneratedFile(join(dirname(paths.piDeckSkill), 'scripts', 'template.html'), DECK_TEMPLATE, options, 'pi'));
+        results.push(await writeGeneratedFile(join(dirname(paths.piDeckSkill), 'scripts', 'template.html'), String(DECK_TEMPLATE), options, 'pi'));
         results.push(await writeGeneratedFile(join(dirname(paths.piDeckSkill), 'scripts', 'pptx_export.py'), DECK_PPTX, options, 'pi'));
         if (options.browserTools) {
             results.push(await updateJsonFile(paths.piMcp, options, 'pi', current => ({

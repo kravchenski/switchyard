@@ -245,7 +245,7 @@ export class SmartRouter {
   private cancel(launch: Launch, attempts: RouteAttempt[]) {
     const latencyMs = this.now() - launch.startedAt;
     launch.controller.abort();
-    launch.settled.then(late => late.ok && late.value.chunks.return(undefined));
+    launch.settled.then(late => { if (late.ok) void late.value.chunks.return(undefined); });
     this.registry.stats.recordAtLeast(launch.route.model, latencyMs);
     attempts.push({ model: launch.route.model, provider: launch.route.provider.id, outcome: 'cancelled', latencyMs });
   }

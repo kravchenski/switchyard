@@ -56,16 +56,3 @@ describe('account overview', () => {
     expect(rows.map(row => row.state)).toEqual(['not-connected', 'unknown']);
   });
 });
-
-describe('accounts CLI overview', () => {
-  function cli() {
-    const lines: string[] = [];
-    const deps: AccountsCliDeps = {
-      store: { list: () => [], addApiKey: () => { throw new Error('unused'); }, remove: () => false },
-      askHidden: async () => '',
-      log: line => lines.push(line),
-      overview: () => buildOverview(input()),
-    };
-    return { deps, lines };
-  }
-});

@@ -12,18 +12,6 @@ function tempDir() {
   return mkdtempSync(join(tmpdir(), 'registry-'));
 }
 
-function cli(verify: AccountsCliDeps['verifyApiKey'] = async () => 82) {
-  const lines: string[] = [];
-  const store = new CredentialStore(join(tempDir(), 'credentials.enc'), SECRET);
-  const deps: AccountsCliDeps = {
-    store,
-    askHidden: async () => '  nvapi-secret  ',
-    log: line => lines.push(line),
-    verifyApiKey: verify,
-  };
-  return { deps, lines, store };
-}
-
 describe('credential registry', () => {
   test('stores API keys next to other accounts and finds them by provider', () => {
     const store = new CredentialStore(join(tempDir(), 'credentials.enc'), SECRET);

@@ -51,29 +51,3 @@ describe('custom providers', () => {
     expect(apiKeyProvider('my-lab')).toBeUndefined();
   });
 });
-
-describe('accounts CLI custom command', () => {
-  function cli() {
-    const lines: string[] = [];
-    let providers: CustomProvider[] = [];
-    const deps: AccountsCliDeps = {
-      store: { list: () => [], addApiKey: () => { throw new Error('unused'); }, remove: () => false },
-      askHidden: async () => '',
-      log: line => lines.push(line),
-      customProviders: {
-        list: () => providers,
-        add: input => {
-          const added = validateCustomProvider(input, id => providers.some(provider => provider.id === id));
-          providers = [...providers, added];
-          return added;
-        },
-        remove: id => {
-          const before = providers.length;
-          providers = providers.filter(provider => provider.id !== id);
-          return providers.length < before;
-        },
-      },
-    };
-    return { lines, deps };
-  }
-});
