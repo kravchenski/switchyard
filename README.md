@@ -7,7 +7,7 @@
 
 ### One local endpoint for every free model your coding agent can reach
 
-Claude Code, Codex, OpenCode and pi talk to `localhost:3260`. Switchyard sends each request to your signed-in web chats and 25+ free model APIs, falls back when one is down, and keeps tool calls working whichever model answers.
+Claude Code, Codex, OpenCode and pi talk to `localhost:3260`. Switchyard sends each request to your DeepSeek web chat and 25+ free model APIs, falls back when one is down, and keeps tool calls working whichever model answers.
 
 [![CI](https://github.com/kravchenski/switchyard/actions/workflows/ci.yml/badge.svg)](https://github.com/kravchenski/switchyard/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/kravchenski/switchyard)](https://github.com/kravchenski/switchyard/releases/latest)
@@ -18,7 +18,7 @@ Claude Code, Codex, OpenCode and pi talk to `localhost:3260`. Switchyard sends e
 
 [Install](#install) · [Demos](#see-it-work) · [Agents](#use-it-with-your-agent) · [Desktop app](#desktop-app) · [Providers](#providers) · [Routing](#routing) · [FAQ](#faq)
 
-<img src="docs/images/agent-demo.gif" alt="pi fixes a failing test through switchyard: it runs the test, reads the files, edits calc.py, reruns the test and reports FIXED; the decision log shows every turn answered by Qwen Chat" width="900">
+<img src="docs/images/agent-demo.gif" alt="pi fixes a failing test through switchyard: it runs the test, reads the files, edits calc.py, reruns the test and reports FIXED; the decision log shows the model that answered every turn" width="900">
 
 *pi fixes a failing test with `model=auto`. Every tool call came from a signed-in web chat, and the decision log shows which model answered each turn.* [MP4](docs/images/agent-demo.mp4)
 
@@ -83,8 +83,6 @@ Mounts `.env`, `session/`, `data/` and `logs/`. Connect accounts on the host fir
 </tr>
 </table>
 
-Web chats need Chrome or Chromium on the same machine. API providers need nothing but a key.
-
 ### Your first answer in three steps
 
 **1. Connect at least one provider.** The fastest free one to start with is a key:
@@ -93,13 +91,13 @@ Web chats need Chrome or Chromium on the same machine. API providers need nothin
 bun run account add nvidia --api-key        # or groq, gemini, openrouter, cerebras, …
 ```
 
-or a web chat you already use, through your own browser account:
+or the DeepSeek web chat you already use, with the `userToken` from your browser's Local Storage on chat.deepseek.com:
 
 ```bash
-bun run account open https://chat.deepseek.com/
+bun run account token deepseek
 ```
 
-In the desktop app: **API keys** or **Accounts → Connect chats**. `bun run account` lists every provider, whether it is connected and the command that connects it.
+In the desktop app: **API keys**, or the DeepSeek page in the sidebar. `bun run account` lists every provider, whether it is connected and the command that connects it.
 
 **2. Ask for `auto`:**
 
@@ -120,7 +118,7 @@ curl http://localhost:3260/v1/chat/completions \
 </tr>
 <tr valign="top">
 <td><img src="docs/images/vision-demo.gif" alt="pi sends shapes.png through switchyard and gets back an exact description: a red square with the white text K7Q and a blue circle"><br><sub><code>@shapes.png</code> with <code>model=auto</code>: the vision chain picks a web chat that reads images itself. <a href="docs/images/vision-demo.mp4">MP4</a></sub></td>
-<td><img src="docs/images/demo.gif" alt="Listing models, asking model=auto for a haiku, and reading the routing decision: Qwen Chat answered first"><br><sub>One request to <code>model=auto</code> and the decision log: skipped candidates, each attempt and who answered. <a href="docs/images/demo.mp4">MP4</a></sub></td>
+<td><img src="docs/images/demo.gif" alt="Listing models, asking model=auto for a haiku, and reading the routing decision: which model answered first"><br><sub>One request to <code>model=auto</code> and the decision log: skipped candidates, each attempt and who answered. <a href="docs/images/demo.mp4">MP4</a></sub></td>
 </tr>
 </table>
 
@@ -166,9 +164,9 @@ With `GATEWAY_API_KEY` set, add `--header "Authorization: Bearer <GATEWAY_API_KE
 
 ## Desktop app
 
-A native app (Rust + [GPUI](https://www.gpui.rs)) for everything the CLI does: start and stop the gateway, add API keys, custom providers and browser accounts, order the web chats, switch providers in or out of `auto`, and watch requests and model health. Click a request to see how it was routed: which models were skipped and why, each attempt with its error and time, and who answered. When a web chat loses its sign-in, a banner says so and takes you to its sign-in. Click the address in the sidebar to copy the base URL.
+A native app (Rust + [GPUI](https://www.gpui.rs)) for everything the CLI does: start and stop the gateway, add API keys, custom providers and the DeepSeek token, pick the DeepSeek model, switch providers in or out of `auto`, and watch requests and model health. Click a request to see how it was routed: which models were skipped and why, each attempt with its error and time, and who answered. When a web chat loses its sign-in, a banner says so and takes you to its sign-in. Click the address in the sidebar to copy the base URL.
 
-Every [release](https://github.com/kravchenski/switchyard/releases) has installers for x86_64 and arm64 Linux, macOS and Windows, plus `SHA256SUMS` to check the downloads. They bundle the gateway, so Bun is not needed; Chrome or Chromium is needed for the web chats. The installers are not code-signed yet.
+Every [release](https://github.com/kravchenski/switchyard/releases) has installers for x86_64 and arm64 Linux, macOS and Windows, plus `SHA256SUMS` to check the downloads. They bundle the gateway, so nothing else is needed. The installers are not code-signed yet.
 
 | System | File | Install |
 |---|---|---|
@@ -218,14 +216,14 @@ Check a download with `sha256sum --check --ignore-missing SHA256SUMS`. The Arch 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/providers-dark.png">
-  <img src="docs/images/providers-light.png" alt="Qwen Chat, DeepSeek, GLM, Kimi, Arena, NVIDIA, OpenRouter, Groq, Gemini, Cerebras, Mistral, SambaNova, Cloudflare, GitHub Models, Hugging Face, Zhipu, Cohere, Z.AI, Ollama Cloud, OpenCode Zen, Kilo and Aion Labs">
+  <img src="docs/images/providers-light.png" alt="DeepSeek, NVIDIA, OpenRouter, Groq, Gemini, Cerebras, Mistral, SambaNova, Cloudflare, GitHub Models, Hugging Face, Zhipu, Cohere, Z.AI, Ollama Cloud, OpenCode Zen, Kilo and Aion Labs">
 </picture>
 
 Everything here has a free tier or works through your own signed-in web account.
 
 | Provider | Connect with |
 |---|---|
-| **Qwen, DeepSeek, GLM, Kimi** (web chats) | your browser account: `bun run account open <url>`, `bun run account token <site>`, or `bun run auth:deepseek` |
+| **DeepSeek** (web chat) | the `userToken` from your browser: `bun run account token deepseek` or `bun run auth:deepseek` |
 | **NVIDIA** | `NVIDIA_API_KEY` |
 | **OpenRouter, Groq, Gemini, Cerebras, Mistral, SambaNova** | `<PROVIDER>_API_KEY` |
 | **Cloudflare Workers AI** | `CLOUDFLARE_API_KEY` + `CLOUDFLARE_ACCOUNT_ID` |
@@ -238,8 +236,7 @@ Everything here has a free tier or works through your own signed-in web account.
 
 | Provider | Models | How to connect |
 |---|---|---|
-| **DeepSeek** (web) | `deepseek-default`, `deepseek-reasoner`, `deepseek-expert`, `deepseek-search`; takes images | sign in to chat.deepseek.com in a browser account (**Connect chats** in the app, or `bun run account open https://chat.deepseek.com/`); the sign-in check saves that session for the gateway. Or `bun run auth:deepseek`, or `bun run auth:deepseek -- --token` with the `userToken` from your own browser when the sign-in window keeps rejecting the captcha |
-| **Qwen, GLM, Kimi** (web) | `qwen-chat`, `glm-chat`, `kimi-chat` and every model those sites offer, e.g. `glm-chat/glm-5.3`, `kimi-chat/k3`; take images | your signed-in browser: `bun run account open <url>`, or `bun run account token <site>` (`qwen-chat`, `glm-chat`, `kimi-chat`; also `deepseek`) or the token field on the provider page of the desktop app, with the token from your own browser |
+| **DeepSeek** (web) | `deepseek-default`, `deepseek-reasoner`, `deepseek-expert`, `deepseek-search`; takes images | paste the `userToken` from Local Storage on chat.deepseek.com: the token field on the DeepSeek page in the app, `bun run account token deepseek` or `bun run auth:deepseek` |
 | **NVIDIA** | every chat model your key can use (`nvidia/*`, `deepseek-ai/*`, `moonshotai/*`, `meta/*`, …) | `NVIDIA_API_KEY` |
 | **OpenRouter** | free models, `openrouter/<model>:free` | `OPENROUTER_API_KEY` |
 | **Groq, Gemini, Cerebras, Mistral, SambaNova** | free-tier chat models, `groq/<model>`, `gemini/<model>`, … | `<PROVIDER>_API_KEY` |
@@ -260,11 +257,9 @@ Everything here has a free tier or works through your own signed-in web account.
 
 - Keys go in `.env` (see `.env.example`) or are saved encrypted with `bun run account add <provider> --api-key` or the desktop app.
 - **Several keys per provider:** `GROQ_API_KEY=k1,k2,k3` or `["k1","k2"]`. Switchyard sticks to the key that works and switches to the next one in the same request when a key is rate-limited, out of quota or rejected.
-- **Several web accounts:** each is its own browser profile, and requests rotate between the signed-in ones (`bun run account profile add`, `connect`, `status`).
-- **Gentle on web accounts:** each account keeps requests in one chat (a request with its own `conversation_id` gets its own chat), sends one message at a time and waits `WEB_CHAT_MIN_INTERVAL_MS` (2 s) after the previous answer before sending the next message. Heavy automated traffic still breaks the sites' terms and can get an account blocked; use API providers for bots.
-- **Collect keys from an account:** `bun run account auto-collect --profile <id>` signs in to the web chats and provider dashboards with that account's Google session and creates its API keys (Auto-collect keys on the desktop Accounts page). Stop the API first, because it uses the same browser profile.
+- **Gentle on DeepSeek accounts:** each account keeps requests in one chat (a request with its own `conversation_id` gets its own chat), sends one message at a time and waits `WEB_CHAT_MIN_INTERVAL_MS` (2 s) after the previous answer before sending the next message. Heavy automated traffic still breaks the sites' terms and can get an account blocked; use API providers for bots.
 - **Custom providers:** `bun run account custom add <id> --url <base-url> [--name <name>]`, or the Custom provider card on the desktop API keys page. Save a key with `bun run account add <id> --api-key` if it needs one. Models are named `<id>/<model>` and join `auto` as a fallback. Use `https://`, or `http://` only for localhost.
-- Models a key cannot use are detected and hidden. `bun run models:check` checks every model of every provider at once (about a minute for ~500 API models) and hides the ones that time out, fail, or belong to a provider whose key or balance is spent; they come back after 24 hours or on the next check. Add `--web` to include browser chats and `-v` to list each failure. `bun run models:probe` measures which models answer and how fast.
+- Models a key cannot use are detected and hidden. `bun run models:check` checks every model of every provider at once (about a minute for ~500 API models) and hides the ones that time out, fail, or belong to a provider whose key or balance is spent; they come back after 24 hours or on the next check. Add `--web` to include the DeepSeek web chat and `-v` to list each failure. `bun run models:probe` measures which models answer and how fast.
 
 </details>
 
@@ -274,7 +269,7 @@ Everything here has a free tier or works through your own signed-in web account.
 flowchart LR
   A["Claude Code · Codex · OpenCode · pi<br/>Continue · Cline · any OpenAI client"] -->|"/v1/chat/completions<br/>/v1/messages · /v1/responses"| S(("switchyard<br/>localhost:3260"))
   S --> R{"model=auto"}
-  R -->|"1st: your web chats, in your order"| W["Qwen · DeepSeek · GLM · Kimi"]
+  R -->|"1st: the DeepSeek web chat"| W["DeepSeek"]
   R -->|"then: free API models"| P["NVIDIA · OpenRouter · Groq · Gemini · Cerebras<br/>Mistral · Cloudflare · … · your own"]
 ```
 
@@ -284,9 +279,9 @@ Ask for `auto` and Switchyard builds the chain from what the request carries:
 
 | The request has | Chain |
 |---|---|
-| text | one model per web chat in your order, then the best measured API models |
-| images | Qwen Chat first, then the other web chats in your order, then API models that can see images |
-| tools | the web chats in your order, then strong API models with native tool calling |
+| text | the DeepSeek web chat, then the best measured API models |
+| images | DeepSeek, then API models that can see images |
+| tools | DeepSeek, then strong API models with native tool calling |
 | images and tools | the image chain; tools are passed natively wherever the model supports them |
 
 `agent` and `vision` still work as names for `auto`, so existing agent configs keep running.
@@ -295,19 +290,18 @@ Ask for `auto` and Switchyard builds the chain from what the request carries:
 sequenceDiagram
   participant C as Your agent
   participant S as switchyard
-  participant Q as Qwen Chat
   participant D as DeepSeek
   participant N as NVIDIA API
   C->>S: model=auto
-  S->>Q: 1st in your order
-  Q--xS: rate limited
-  S->>D: next web chat
-  D-->>S: first token
+  S->>D: 1st: the web chat
+  D--xS: rate limited
+  S->>N: next: the fastest API model
+  N-->>S: first token
   S-->>C: streamed answer
-  Note over S,N: API models wait as fallback.<br/>Every attempt lands in /v1/gateway/decisions
+  Note over S,N: Every attempt lands in /v1/gateway/decisions
 ```
 
-Set the order of the web chats on the desktop Settings page or with `bun run account auto --order qwen-chat,deepseek,glm-chat,kimi-chat`; chats you leave out keep their default place after the ones you list. Each web chat uses its fastest measured model unless you pick one: click the chat in Settings, or run `bun run account auto --model qwen-chat=qwen-chat/qwen3.8-max` (`=fastest` goes back). If the picked model is unavailable, the chat falls back to its fastest one. A provider can be taken out of `auto` on its page in the app or with `bun run account provider <id> --auto off`.
+The DeepSeek web chat uses its fastest measured model unless you pick one: click it on the desktop Settings page, or run `bun run account auto --model deepseek=deepseek-reasoner` (`=fastest` goes back). If the picked model is unavailable, it falls back to the fastest one. A provider can be taken out of `auto` on its page in the app or with `bun run account provider <id> --auto off`.
 
 The chains are listed in `GET /v1/gateway/status` (`autoModels`, `visionModels`, `agentModels`), and every decision (skipped candidates and why, each attempt, latency, the pick) is at `GET /v1/gateway/decisions`.
 
@@ -345,11 +339,11 @@ Each Jev question costs one request to a fast API model, so the savings pay off 
 
 ## Images
 
-**Vision.** Put images in a message (OpenAI `image_url` parts, data URLs or links) and send it to a model that can see. The web chats attach them through each site's own upload, DeepSeek through its file upload, and vision-capable API models get them directly.
+**Vision.** Put images in a message (OpenAI `image_url` parts, data URLs or links) and send it to a model that can see. DeepSeek gets them through its file upload, and vision-capable API models get them directly.
 
 **Models that cannot see.** If you name a model that has no vision (for example `deepseek-reasoner`), Switchyard lets a model from the vision chain describe each image in detail and sends yours the description in place of the picture. Up to the 4 latest images per request are described, and a description is reused while the same image stays in the conversation. The header `x-gateway-images: described=1,omitted=0` shows what happened; when no vision model answers, the image becomes an `[image omitted]` marker and the request still goes through. `auto` is not affected: it already sends image requests to models that can see.
 
-**Generation.** `POST /v1/images/generations` (OpenAI Images API) with `qwen-chat/image` (your Qwen Chat, up to 2688×1536), `cloudflare/@cf/<model>` (FLUX, SDXL) or `pollinations/<model>` (no key, watermarked). Without a `model` the first available one is used.
+**Generation.** `POST /v1/images/generations` (OpenAI Images API) with `cloudflare/@cf/<model>` (FLUX, SDXL) or `pollinations/<model>` (no key, watermarked). Without a `model` the first available one is used.
 
 ## API
 
@@ -433,8 +427,7 @@ bun run package:desktop   # the same, plus the installers for this OS (Linux: de
 src/
   unified/server.ts   gateway: routes, agent pipeline, images, decisions
   core/               router, decision engine, model stats, key pools, agent optimizations
-  providers/          API provider catalog, custom providers, web chats, DeepSeek, images
-  browser/            Playwright-driven browser sessions for the web chats
+  providers/          API provider catalog, custom providers, DeepSeek, images
   cli/                accounts CLI and agent setup
 desktop/              Rust + GPUI desktop app
 ```
@@ -449,7 +442,7 @@ Versions follow [Conventional Commits](https://www.conventionalcommits.org) via 
 <summary><b>Does it cost anything?</b></summary>
 <br>
 
-Switchyard is MIT-licensed and runs on your machine. The models come from free API tiers and from web chats you sign in to with your own accounts. A few providers limit their free tier (AshnaAI's API needs a paid plan, Cloudflare gives 10,000 neurons a day); the [full provider list](#providers) says which.
+Switchyard is MIT-licensed and runs on your machine. The models come from free API tiers and from the DeepSeek web chat you sign in to with your own account. A few providers limit their free tier (AshnaAI's API needs a paid plan, Cloudflare gives 10,000 neurons a day); the [full provider list](#providers) says which.
 
 </details>
 
@@ -465,7 +458,7 @@ Switchyard is MIT-licensed and runs on your machine. The models come from free A
 <summary><b>Where do my prompts and keys go?</b></summary>
 <br>
 
-The gateway listens on `127.0.0.1` and accepts requests only from your machine unless you set `GATEWAY_API_KEY`. Each request goes to the provider that answers it, and nowhere else. Saved API keys are encrypted with `ACCOUNTS_SECRET` in `session/credentials.enc`; web chat sessions stay in local browser profiles under `session/`.
+The gateway listens on `127.0.0.1` and accepts requests only from your machine unless you set `GATEWAY_API_KEY`. Each request goes to the provider that answers it, and nowhere else. Saved API keys are encrypted with `ACCOUNTS_SECRET` in `session/credentials.enc`; DeepSeek tokens stay in `session/deepseek/`.
 
 </details>
 
@@ -514,7 +507,6 @@ Switchyard stands on these projects:
 |---|---|
 | [Bun](https://bun.sh) | runtime, test runner, SQLite |
 | [Hono](https://hono.dev) | HTTP server |
-| [Playwright](https://playwright.dev) | driving the signed-in web chats over CDP |
 | [Zod](https://zod.dev), [ofetch](https://github.com/unjs/ofetch), [yaml](https://eemeli.org/yaml) | config validation, HTTP calls, agent configs |
 | [GPUI](https://www.gpui.rs) and [gpui-component](https://github.com/longbridge/gpui-component) | the desktop app |
 | [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) | desktop installers |
@@ -526,7 +518,7 @@ Switchyard stands on these projects:
 
 ## Responsible use
 
-Web chat providers are used through **your own** signed-in accounts and their normal web flows. Switchyard does not bypass captchas or anti-bot checks; verifications are left to you in the browser window. Follow each service's terms, and keep in mind that requests sent through third-party providers leave your machine.
+The DeepSeek web chat is used through **your own** account and the token you paste. Switchyard runs no browser and does not bypass captchas or anti-bot checks. Follow each service's terms, and keep in mind that requests sent through third-party providers leave your machine.
 
 ## License
 

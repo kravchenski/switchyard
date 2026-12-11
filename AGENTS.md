@@ -17,13 +17,10 @@
 ## OpenCode API
 - **Endpoint**: `http://localhost:3260/v1` (bearer token only when `GATEWAY_API_KEY` is set)
 - **Models**:
-  - `auto` — the web chats in the configured order (default Qwen → DeepSeek → GLM → Kimi), then API models; requests with images use only image-capable models with Qwen Chat first, requests with tools add strong API models with native tool calling; the default for `bun run setup:agents`
+  - `auto` — the DeepSeek web chat, then flagship API models; requests with images use only image-capable models, requests with tools add strong API models with native tool calling; the default for `bun run setup:agents`
   - `agent`, `vision` — accepted as names for `auto` and routed the same way
-  - each web chat in `auto` uses its fastest model unless one is picked with `bun run account auto --model <chat>=<model>` or on the desktop Settings page
-  - `qwen*` — Qwen via the Qwen API proxy (`qwen3.7-plus`, `qwen3.8-max`, `qwen3-coder-plus`, …)
-  - `deepseek-*` — DeepSeek web (default, reasoner, expert, search)
-  - `glm-chat` — GLM through the signed-in chat.z.ai web chat (browser)
-  - `kimi-chat` — Kimi through the signed-in kimi.ai web chat (browser)
+  - the DeepSeek web chat in `auto` uses its fastest model unless one is picked with `bun run account auto --model deepseek=<model>` or on the desktop Settings page
+  - `deepseek-*` — DeepSeek web (default, reasoner, expert, search), signed in with a pasted token: `bun run account token deepseek`
   - `moonshotai/*`, `z-ai/*`, `deepseek-ai/*`, `nvidia/*` — NVIDIA API fallback
 - **Configure OpenCode**:
   ```bash

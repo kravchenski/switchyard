@@ -21,25 +21,6 @@ bun run setup:agents -- --dry-run
 bun run setup:pi
 ```
 
-## Browser Discovery
-
-DeepSeek authentication and the web chats (GLM, Kimi) automatically search common installations of:
-
-- Google Chrome
-- Chromium
-- Microsoft Edge
-- Brave
-
-Standard Linux, macOS, and Windows install paths are supported. Override
-discovery when needed:
-
-```text
-CHROME_PATH=/path/to/browser
-```
-
-Provider-specific browser paths take priority only for their registration flow.
-Headless-only Chromium is never selected for interactive login.
-
 ## Docker
 
 Docker images are Linux containers. On macOS and Windows, run them through

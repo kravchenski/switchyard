@@ -17,8 +17,6 @@
         "auto": { "name": "Auto (fallback chain)", "family": "auto", "tool_call": true, "cost": { "input": 0, "output": 0 } },
         "qwen3.7-plus": { "name": "Qwen 3.7 Plus", "family": "qwen", "tool_call": true, "cost": { "input": 0, "output": 0 } },
         "qwen3-coder-plus": { "name": "Qwen3 Coder Plus", "family": "qwen", "tool_call": true, "cost": { "input": 0, "output": 0 } },
-        "glm-chat": { "name": "GLM (Z.ai web chat)", "family": "glm", "tool_call": true, "cost": { "input": 0, "output": 0 } },
-        "kimi-chat": { "name": "Kimi (kimi.ai web chat)", "family": "kimi", "tool_call": true, "cost": { "input": 0, "output": 0 } },
         "deepseek-default": { "name": "DeepSeek Default", "family": "deepseek", "tool_call": true, "cost": { "input": 0, "output": 0 } },
         "deepseek-expert": { "name": "DeepSeek Expert", "family": "deepseek", "tool_call": true, "cost": { "input": 0, "output": 0 } },
         "deepseek-search": { "name": "DeepSeek Search", "family": "deepseek", "tool_call": true, "cost": { "input": 0, "output": 0 } },
