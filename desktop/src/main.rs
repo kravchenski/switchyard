@@ -1317,20 +1317,10 @@ impl Shell {
         let provider_pills = key_providers.iter().map(|id| {
             let active = selected.as_deref() == Some(id.as_str());
             let value = id.clone();
-            div()
-                .id(SharedString::from(format!("key-provider-{id}")))
-                .flex()
-                .items_center()
-                .gap_2()
-                .h(px(32.))
-                .px_2p5()
-                .rounded_full()
+            chip(SharedString::from(format!("key-provider-{id}")), active)
                 .border_1()
-                .border_color(col(if active { PRIMARY } else { BORDER }))
-                .bg(col(if active { PRIMARY_SOFT } else { SURFACE }))
-                .text_sm()
-                .cursor_pointer()
-                .child(provider_mark(id, 20.))
+                .border_color(col(if active { BORDER_STRONG } else { BORDER }))
+                .child(provider_mark(id, 16.))
                 .child(self.name_of(id).to_string())
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.key_provider = Some(value.clone());
@@ -1467,9 +1457,9 @@ impl Shell {
             .flex()
             .flex_col()
             .gap_3()
-            .child(div().flex().items_center().gap_2().child(div().text_size(px(18.)).child(IconName::KeyRound)).child(section_title("API keys")))
+            .child(section_title("Add a key"))
             .child(muted("Pick a provider. The key is checked and stored encrypted.").text_xs())
-            .child(div().flex().flex_wrap().gap_2().children(provider_pills).children(key_providers.is_empty().then(|| muted("Loading providers…"))))
+            .child(div().flex().flex_wrap().gap_1p5().children(provider_pills).children(key_providers.is_empty().then(|| muted("Loading providers…"))))
             .child(Input::new(&self.api_key))
             .child(
                 div()
