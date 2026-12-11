@@ -54,7 +54,6 @@ pub struct AccountStatus {
     pub account_id: String,
     pub provider: String,
     pub status: String,
-    pub consecutive_failures: u32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -321,7 +320,7 @@ mod tests {
                 "status": "success", "latencyMs": 812, "error": null}]
         }"#).unwrap();
         assert_eq!(status.providers[0].reason.as_deref(), Some("QWEN_TOKEN is not set"));
-        assert_eq!(status.accounts[0].consecutive_failures, 2);
+        assert_eq!(status.accounts[0].status, "cooldown");
         assert_eq!(status.requests[0].latency_ms, Some(812));
     }
 
