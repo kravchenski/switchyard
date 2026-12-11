@@ -7,6 +7,7 @@ import type { CustomProvider } from '../src/providers/custom.ts';
 function setup(overrides: Partial<AdminDeps> = {}) {
   const saved: Credential[] = [];
   const custom: CustomProvider[] = [];
+  let tokens: string[] = [];
   let changes = 0;
   const deps: AdminDeps = {
     store: {
@@ -29,7 +30,18 @@ function setup(overrides: Partial<AdminDeps> = {}) {
       if (apiKey.endsWith('bad')) throw new Error('Key rejected');
       return 12;
     },
-    addDeepSeekToken: async () => 'deepseek_1',
+    deepseek: {
+      add: async () => {
+        tokens = [...tokens, `deepseek_${tokens.length + 1}`];
+        return tokens[tokens.length - 1]!;
+      },
+      list: () => tokens.map(id => ({ id })),
+      remove: id => {
+        const before = tokens.length;
+        tokens = tokens.filter(token => token !== id);
+        return tokens.length < before;
+      },
+    },
     overview: () => [],
     secret: { state: () => 'keyring', reset: async () => 'keyring' },
     providerAuto: (_provider, on) => on,
@@ -110,6 +122,17 @@ describe('gateway admin API', () => {
     const admin = setup();
     expect(await (await admin.call('POST', '/accounts/deepseek', { token: '"tok"' })).json()).toEqual({ id: 'deepseek_1' });
     expect((await admin.call('POST', '/accounts/deepseek', { token: ' ' })).status).toBe(400);
+  });
+
+  test('lists a saved DeepSeek token and removes it', async () => {
+    const admin = setup();
+    await admin.call('POST', '/accounts/deepseek', { token: 'tok' });
+    const listed = await (await admin.call('GET', '/accounts')).json();
+    expect(listed.accounts).toEqual([{ id: 'deepseek_1', provider: 'deepseek', email: 'Token 1' }]);
+    expect(JSON.stringify(listed)).not.toContain('tok"');
+    expect((await admin.call('DELETE', '/accounts/deepseek_1')).status).toBe(200);
+    expect((await (await admin.call('GET', '/accounts')).json()).accounts).toEqual([]);
+    expect((await admin.call('DELETE', '/accounts/deepseek_1')).status).toBe(404);
   });
 
   test('adds, lists and removes custom providers', async () => {

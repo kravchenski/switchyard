@@ -53,7 +53,7 @@ const PI_PROVIDER = 'switchyard';
 const STUDIO_MODEL = /muse-ember/i;
 const STUDIO_PROVIDERS = ['tokenharbor/', 'openrouter/', 'kilo/'];
 
-export function studioModel(available: string[]) {
+function studioModel(available: string[]) {
     const candidates = available.filter(id => STUDIO_MODEL.test(id));
     const rank = (id: string) => {
         const index = STUDIO_PROVIDERS.findIndex(prefix => id.startsWith(prefix));

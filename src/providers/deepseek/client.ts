@@ -180,7 +180,7 @@ function rememberFileId(key: string, id: string) {
     while (uploadedFiles.size > FILE_CACHE_LIMIT) uploadedFiles.delete(uploadedFiles.keys().next().value!);
 }
 
-export function forgetDeepSeekFiles(ids: string[]) {
+function forgetDeepSeekFiles(ids: string[]) {
     const stale = new Set(ids);
     for (const [key, entry] of uploadedFiles) if (stale.has(entry.id)) uploadedFiles.delete(key);
 }

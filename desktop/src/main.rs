@@ -904,6 +904,34 @@ impl Shell {
         )
     }
 
+    fn saved_rows(&self, provider: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        self.saved
+            .iter()
+            .filter(|account| account.provider == provider)
+            .cloned()
+            .map(|account| {
+                let id = account.id.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .py_1()
+                    .child(div().flex().items_center().gap_2().child(div().text_size(px(15.)).child(IconName::KeyRound)).child(account.email.clone()).child(muted(account.id.clone()).text_size(px(13.))))
+                    .child(div().flex_1())
+                    .child(self.key_badge(&account))
+                    .child(button(SharedString::from(format!("remove-key-{}", account.id)), "Remove", Some(IconName::Trash), Tone::Danger, !self.busy).when(!self.busy, |this| {
+                        this.on_click(cx.listener(move |shell, _, _, cx| {
+                            let id = id.clone();
+                            shell.run_key_command(cx, move |cli| cli.remove(&id));
+                            cx.notify();
+                        }))
+                    }))
+                    .into_any_element()
+            })
+            .collect()
+    }
+
     fn render_provider_settings(&self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(row) = self.selected_provider.as_ref().and_then(|id| self.overview.iter().find(|row| &row.id == id)).cloned() else {
             return card().p_6().child(muted("Pick a provider on the Providers page.")).into_any_element();
@@ -913,31 +941,13 @@ impl Shell {
         let connection = match (row.kind.as_str(), row.url.clone()) {
             ("account", _) if row.id == "deepseek" => connection
                 .child(muted("Messages are sent from your signed-in session on chat.deepseek.com. Tokens are checked against DeepSeek before they are saved.").text_size(px(13.)))
+                .children(self.saved_rows(&row.id, cx))
                 .child(self.render_token_form(&row.id, !self.busy, cx)),
             ("api-key", _) => {
                 let provider = row.id.clone();
-                let keys: Vec<SavedAccount> = self.saved.iter().filter(|account| account.provider == row.id).cloned().collect();
                 connection
                     .child(muted("Keys are checked against the provider and stored encrypted. An environment variable overrides saved keys.").text_size(px(13.)))
-                    .children(keys.into_iter().map(|account| {
-                        let id = account.id.clone();
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .py_1()
-                            .child(div().flex().items_center().gap_2().child(div().text_size(px(15.)).child(IconName::KeyRound)).child(account.email.clone()).child(muted(account.id.clone()).text_size(px(13.))))
-                            .child(div().flex_1())
-                            .child(self.key_badge(&account))
-                            .child(button(SharedString::from(format!("remove-key-{}", account.id)), "Remove", Some(IconName::Trash), Tone::Danger, !self.busy).when(!self.busy, |this| {
-                                this.on_click(cx.listener(move |shell, _, _, cx| {
-                                    let id = id.clone();
-                                    shell.run_key_command(cx, move |cli| cli.remove(&id));
-                                    cx.notify();
-                                }))
-                            }))
-                    }))
+                    .children(self.saved_rows(&row.id, cx))
                     .when(row.account_label.is_some(), |this| this.child(Input::new(&self.account_id)))
                     .child(
                         div()

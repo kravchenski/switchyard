@@ -50,7 +50,7 @@ import { initAccountsSecret, resetAccountsSecret } from '../core/secrets/init.ts
 import { CREDENTIALS_FILE } from '../core/accounts/credential-store.ts';
 import { buildOverview } from '../core/accounts/overview.ts';
 import { accountStates } from '../core/status.ts';
-import { addDeepSeekAccount, loadDeepSeekAccounts } from '../providers/deepseek/accounts.ts';
+import { addDeepSeekAccount, loadDeepSeekAccounts, removeDeepSeekAccount } from '../providers/deepseek/accounts.ts';
 import { checkDeepSeekToken } from '../providers/deepseek/auth.ts';
 import { apiKeyProviders, verifyProviderKey } from '../providers/catalog.ts';
 import { validateCustomProvider, type CustomProvider } from '../providers/custom.ts';
@@ -725,12 +725,16 @@ app.route('/v1/gateway', createAdminRoutes({
     isApiKeyProvider: provider => Boolean(apiKeyProvider(provider)),
     accountLabel: provider => apiKeyProvider(provider)?.account?.label,
     verifyApiKey: (provider, apiKey) => verifyProviderKey(apiKeyProvider(provider)!, apiKey),
-    addDeepSeekToken: async token => {
-        const rejected = await checkDeepSeekToken(token);
-        if (rejected) throw new Error(`DeepSeek did not accept this token: ${rejected}`);
-        const id = loadDeepSeekAccounts().find(account => account.token === token)?.id ?? `deepseek_${Date.now()}`;
-        addDeepSeekAccount({ id, token, cookies: [], invalid: false, resetAt: null });
-        return id;
+    deepseek: {
+        add: async token => {
+            const rejected = await checkDeepSeekToken(token);
+            if (rejected) throw new Error(`DeepSeek did not accept this token: ${rejected}`);
+            const id = loadDeepSeekAccounts().find(account => account.token === token)?.id ?? `deepseek_${Date.now()}`;
+            addDeepSeekAccount({ id, token, cookies: [], invalid: false, resetAt: null });
+            return id;
+        },
+        list: () => loadDeepSeekAccounts().map(({ id }) => ({ id })),
+        remove: removeDeepSeekAccount,
     },
     overview: () => buildOverview({
         env: process.env,

@@ -54,8 +54,11 @@ export function addDeepSeekAccount(account: DeepSeekAccount) {
 }
 
 export function removeDeepSeekAccount(id: string) {
-    saveDeepSeekAccounts(loadDeepSeekAccounts().filter(account => account.id !== id));
-    fs.rmSync(path.join(accountsDir, id), { recursive: true, force: true });
+    const accounts = loadDeepSeekAccounts();
+    if (!accounts.some(account => account.id === id)) return false;
+    saveDeepSeekAccounts(accounts.filter(account => account.id !== id));
+    fs.rmSync(path.join(accountsDir, path.basename(id)), { recursive: true, force: true });
+    return true;
 }
 
 export function markDeepSeekAccountInvalid(id: string) {

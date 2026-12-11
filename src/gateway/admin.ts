@@ -7,13 +7,13 @@ import type { CustomProvider } from '../providers/custom.ts';
 
 export type SecretState = 'environment' | 'file' | 'env-file' | 'keyring' | 'missing' | 'locked';
 
-export interface AutoSettingsView {
+interface AutoSettingsView {
     order: string[];
     models: Record<string, string>;
     agents: Record<string, boolean>;
 }
 
-export interface AutoSettingsChange {
+interface AutoSettingsChange {
     order?: string[];
     model?: { chat: string; model: string };
     agents?: Record<string, boolean>;
@@ -28,7 +28,11 @@ export interface AdminDeps {
     isApiKeyProvider(provider: string): boolean;
     accountLabel(provider: string): string | undefined;
     verifyApiKey(provider: string, apiKey: string): Promise<number>;
-    addDeepSeekToken(token: string): Promise<string>;
+    deepseek: {
+        add(token: string): Promise<string>;
+        list(): Array<{ id: string }>;
+        remove(id: string): boolean;
+    };
     overview(): ProviderOverview[];
     secret: { state(): SecretState; reset(): Promise<SecretState> };
     providerAuto(provider: string, on: boolean): boolean;
@@ -65,7 +69,7 @@ async function body(c: Context): Promise<Record<string, unknown>> {
     return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
-export function isNativeClient(request: Request) {
+function isNativeClient(request: Request) {
     return !request.headers.has('origin') && !request.headers.has('sec-fetch-site');
 }
 
@@ -81,7 +85,10 @@ export function createAdminRoutes(deps: AdminDeps) {
 
     app.get('/accounts', c => c.json({
         secret: deps.secret.state(),
-        accounts: deps.secret.state() === 'locked' ? [] : deps.store.list().map(({ id, provider, email }) => ({ id, provider, email })),
+        accounts: [
+            ...(deps.secret.state() === 'locked' ? [] : deps.store.list().map(({ id, provider, email }) => ({ id, provider, email }))),
+            ...deps.deepseek.list().map(({ id }, index) => ({ id, provider: 'deepseek', email: `Token ${index + 1}` })),
+        ],
         overview: deps.overview(),
     }));
 
@@ -107,13 +114,14 @@ export function createAdminRoutes(deps: AdminDeps) {
     app.post('/accounts/deepseek', async (c) => {
         const token = normalizeToken(text((await body(c)).token));
         if (!token) return failure(c, 400, 'Token is required');
-        const id = await deps.addDeepSeekToken(token);
+        const id = await deps.deepseek.add(token);
         await deps.changed();
         return c.json({ id });
     });
 
     app.delete('/accounts/:id', async (c) => {
-        if (!deps.store.remove(c.req.param('id'))) return failure(c, 404, 'Account not found');
+        const id = c.req.param('id');
+        if (!deps.store.remove(id) && !deps.deepseek.remove(id)) return failure(c, 404, 'Account not found');
         await deps.changed();
         return c.json({ removed: c.req.param('id') });
     });
