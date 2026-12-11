@@ -181,6 +181,26 @@ pub fn power_icon() -> [u32; 24] {
     rows
 }
 
+pub fn copy_icon() -> [u32; 24] {
+    let ring = |x: usize, y: usize, from: usize, to: usize| (from..=to).contains(&x) && (from..=to).contains(&y) && (x < from + 2 || x > to - 2 || y < from + 2 || y > to - 2);
+    std::array::from_fn(|y| {
+        (0..24).filter(|x| ring(*x, y, 8, 21) || (ring(*x, y, 2, 15) && !((7..=21).contains(x) && (7..=21).contains(&y)))).fold(0, |row, x| row | 1 << (23 - x))
+    })
+}
+
+pub fn check_icon() -> [u32; 24] {
+    std::array::from_fn(|y| {
+        (0..24)
+            .filter(|x| {
+                let (x, y) = (*x as f32, y as f32);
+                let down = x >= 3. && x <= 9.5 && (y - (x + 8.)).abs() <= 1.6;
+                let up = x >= 8.5 && x <= 21. && (y - (17. - (x - 9.))).abs() <= 1.6;
+                down || up
+            })
+            .fold(0, |row, x| row | 1 << (23 - x))
+    })
+}
+
 pub fn ease(progress: f32) -> f32 {
     let p = progress.clamp(0., 1.);
     if p < 0.5 { 2. * p * p } else { 1. - (-2. * p + 2.).powi(2) / 2. }
@@ -188,7 +208,7 @@ pub fn ease(progress: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{bars, dot_text, fit_pitch, monogram, power_icon, scale_to_rows, text_columns};
+    use super::{bars, check_icon, copy_icon, dot_text, fit_pitch, monogram, power_icon, scale_to_rows, text_columns};
     use gpui_kit::rgb;
 
     #[test]
@@ -233,6 +253,17 @@ mod tests {
         assert_eq!(ovh.iter().map(|row| row.count_ones()).sum::<u32>(), 9 * 16);
         assert_eq!(ovh[0], 0);
         assert!(ovh[1] & (1 << (23 - 7)) != 0);
+    }
+
+    #[test]
+    fn draws_copy_and_check_icons_inside_the_grid() {
+        let copy = copy_icon();
+        assert!(copy[21] & (1 << (23 - 21)) != 0);
+        assert!(copy[2] & (1 << (23 - 2)) != 0);
+        assert_eq!(copy[12] & (1 << (23 - 12)), 0);
+        let check = check_icon();
+        assert!(check.iter().map(|row| row.count_ones()).sum::<u32>() > 25);
+        assert_eq!(check[0], 0);
     }
 
     #[test]

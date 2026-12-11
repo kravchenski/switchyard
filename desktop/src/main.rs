@@ -3,6 +3,7 @@ mod assets;
 mod gateway;
 mod glyph;
 mod home;
+mod logos;
 mod overview;
 mod pixel_logos;
 mod settings;
@@ -33,6 +34,21 @@ const OVERVIEW_EVERY_POLLS: u32 = 10;
 const COMPACT_WIDTH: f32 = 1100.;
 const COPIED_FOR: Duration = Duration::from_secs(2);
 const FRAME: Duration = Duration::from_millis(50);
+const TOAST_EXIT: Duration = Duration::from_millis(700);
+const TOAST_SPRING: SpringConfig = SpringConfig::new(300., 24., 1.);
+
+struct Toast {
+    ok: bool,
+    text: String,
+    at: Instant,
+    seq: u64,
+}
+
+impl Toast {
+    fn life(&self) -> Duration {
+        Duration::from_millis(if self.ok { 3200 } else { 6500 })
+    }
+}
 const CONTENT_MAX: f32 = 1360.;
 const APP_ID: &str = "freeapi-desktop";
 
@@ -107,11 +123,14 @@ struct Shell {
     busy: bool,
     running: bool,
     compact: bool,
-    tile_width: f32,
     secret: SecretState,
     message: Option<(bool, String)>,
     copied: bool,
     seen: HashMap<String, Instant>,
+    toast: Option<Toast>,
+    toast_source: Option<String>,
+    toast_seq: u64,
+    custom_logos: HashMap<String, [u32; 24]>,
     splash: Option<Instant>,
     content_width: f32,
 }
@@ -206,14 +225,18 @@ impl Shell {
             busy: false,
             running: false,
             compact: false,
-            tile_width: 240.,
             secret: SecretState::Ready,
             message: None,
             copied: false,
             seen: HashMap::new(),
+            toast: None,
+            toast_source: None,
+            toast_seq: 0,
+            custom_logos: HashMap::new(),
             splash,
             content_width: 1100.,
         };
+        shell.custom_logos = logos::load_all(&shell.gateway.config.root);
         shell.refresh(cx);
         if let Some(current) = update::app_version() {
             cx.spawn(async move |this, cx| loop {
@@ -531,16 +554,6 @@ impl Shell {
     }
 }
 
-const TILE_GAP: f32 = 16.;
-const TILE_MIN: f32 = 220.;
-
-fn tile_width(viewport: f32, compact: bool) -> f32 {
-    let padding = if compact { 40. } else { 80. };
-    let content = (viewport - padding).clamp(TILE_MIN, CONTENT_MAX);
-    let columns = ((content + TILE_GAP) / (TILE_MIN + TILE_GAP)).floor().max(1.);
-    ((content - TILE_GAP * (columns - 1.)) / columns).floor()
-}
-
 fn model_rank(status: &GatewayStatus, model: &str) -> (usize, usize) {
     if let Some(position) = status.auto_models.iter().position(|entry| entry == model) {
         return (0, position);
@@ -580,7 +593,6 @@ impl Render for Shell {
         self.running = self.gateway.is_running();
         let viewport = f32::from(window.viewport_size().width);
         self.compact = viewport < COMPACT_WIDTH;
-        self.tile_width = tile_width(viewport, self.compact);
         let padding = if self.compact { 20. } else { 40. };
         self.content_width = (viewport - 2. * padding).clamp(640., CONTENT_MAX);
         let dark = match self.theme {
@@ -596,13 +608,15 @@ impl Render for Shell {
         }
         let root = div().size_full().font_family(assets::MONO_FAMILY).bg(col(CANVAS)).text_color(col(TEXT));
         if let Some(started) = self.splash {
-            if splash::splash_done(started.elapsed(), !self.overview.is_empty()) {
+            if splash::splash_done(started.elapsed(), (!self.overview.is_empty()).then(|| self.splash_count())) {
                 self.splash = None;
             } else {
                 return root.child(self.render_splash(started.elapsed())).into_any_element();
             }
         }
-        root.flex()
+        self.note_toast();
+        root.relative()
+            .flex()
             .flex_col()
             .child(self.render_topbar(padding, cx))
             .when(self.page != Page::Home, |this| this.child(self.render_header(cx)))
@@ -622,7 +636,6 @@ impl Render for Shell {
                             .gap_6()
                             .children(self.render_update_banner(cx))
                             .children(self.render_sign_in_alerts(cx))
-                            .children(self.render_message())
                             .child(match self.page {
                                 Page::Home => self.render_home(cx),
                                 Page::Providers => self.render_providers(cx),
@@ -632,6 +645,7 @@ impl Render for Shell {
                             }),
                     ),
             )
+            .children(self.render_toast())
             .into_any_element()
     }
 }
@@ -640,29 +654,21 @@ impl Shell {
     fn render_topbar(&self, padding: f32, cx: &mut Context<Self>) -> Div {
         let attention = self.overview.iter().filter(|row| matches!(activity(row, self.live(&row.id)), Activity::Degraded | Activity::Inactive)).count();
         let current = if self.page == Page::Provider { Page::Providers } else { self.page };
-        let tab = |id: &'static str, label: &'static str, page: Page, cx: &mut Context<Self>| {
-            let selected = current == page;
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .gap_2()
-                .h(px(34.))
-                .px(px(16.))
-                .rounded_full()
-                .text_size(px(14.))
-                .font_weight(FontWeight::MEDIUM)
-                .cursor_pointer()
-                .when(selected, |this| this.bg(col(TEXT)).text_color(col(CANVAS)))
-                .when(!selected, |this| this.text_color(col(MUTED)).hover(|style| style.text_color(col(TEXT))))
-                .child(label)
-                .when(page == Page::Providers && attention > 0, |this| this.child(div().size(px(7.)).rounded_full().bg(col(PRIMARY))))
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    shell.page = page;
-                    shell.message = None;
-                    cx.notify();
-                }))
-        };
+        let pages = [("tab-home", "Yard", Page::Home), ("tab-providers", "Providers", Page::Providers), ("tab-requests", "Requests", Page::Requests), ("tab-settings", "Settings", Page::Settings)];
+        let selected = pages.iter().position(|(_, _, page)| *page == current).unwrap_or(0);
+        let tabs = pages
+            .into_iter()
+            .map(|(id, label, page)| {
+                segment(id, current == page)
+                    .child(label)
+                    .when(page == Page::Providers && attention > 0, |this| this.child(div().size(px(7.)).rounded_full().bg(col(PRIMARY))))
+                    .on_click(cx.listener(move |shell, _, _, cx| {
+                        shell.page = page;
+                        shell.message = None;
+                        cx.notify();
+                    }))
+            })
+            .collect();
         let mark: [u32; 3] = [0b101, 0b010, 0b101];
         let logo = div().flex().flex_col().gap(px(2.)).children(mark.iter().enumerate().map(|(row, bits)| {
             div().flex().gap(px(2.)).children((0..3).map(move |column| {
@@ -683,18 +689,7 @@ impl Shell {
                     .items_center()
                     .gap_4()
                     .child(div().flex_1().flex().items_center().gap_3().child(logo).child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("Switchyard")))
-                    .child(
-                        div()
-                            .flex()
-                            .gap_1()
-                            .p(px(4.))
-                            .rounded_full()
-                            .bg(col(TILE))
-                            .child(tab("tab-home", "Yard", Page::Home, cx))
-                            .child(tab("tab-providers", "Providers", Page::Providers, cx))
-                            .child(tab("tab-requests", "Requests", Page::Requests, cx))
-                            .child(tab("tab-settings", "Settings", Page::Settings, cx)),
-                    )
+                    .child(slider("tabs", selected, 112., col(TILE), tabs).self_center())
                     .child(div().flex_1().flex().justify_end().text_size(px(13.)).text_color(col(FAINT)).child(update::app_version().map(|version| format!("v{version}")).unwrap_or_else(|| "dev".into()))),
             )
     }
@@ -756,7 +751,7 @@ impl Shell {
                                     .flex()
                                     .items_center()
                                     .gap_4()
-                                    .children(row.map(|row| provider_mark(&row.id, 56.)))
+                                    .children(row.map(|row| self.logo_tile(&row.id, 64.)))
                                     .child(
                                         div()
                                             .flex()
@@ -848,20 +843,50 @@ impl Shell {
         Some(card().p_4().flex().flex_col().gap_3().bg(col(HOVER)).children(rows))
     }
 
-    fn render_message(&self) -> Option<Div> {
-        let (ok, text) = self.message.clone().or_else(|| self.status_error.clone().map(|error| (false, format!("Status unavailable: {error}"))))?;
+    fn note_toast(&mut self) {
+        let current = self.message.clone().or_else(|| self.status_error.clone().map(|error| (false, format!("Status unavailable: {error}"))));
+        let text = current.as_ref().map(|(_, text)| text.clone());
+        if text != self.toast_source {
+            self.toast_source = text;
+            if let Some((ok, text)) = current {
+                self.toast_seq += 1;
+                self.toast = Some(Toast { ok, text, at: Instant::now(), seq: self.toast_seq });
+            }
+        }
+    }
+
+    fn render_toast(&self) -> Option<AnyElement> {
+        let toast = self.toast.as_ref()?;
+        let elapsed = toast.at.elapsed();
+        if elapsed >= toast.life() + TOAST_EXIT {
+            return None;
+        }
+        let shown = if elapsed < toast.life() { 1. } else { 0. };
+        let (bg, fg) = if toast.ok { (col(TEXT), col(CANVAS)) } else { (col(PRIMARY), col(ON_PRIMARY)) };
+        let pill = div()
+            .relative()
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(44.))
+            .px(px(20.))
+            .rounded_full()
+            .bg(bg)
+            .text_color(fg)
+            .text_size(px(14.))
+            .font_weight(FontWeight::MEDIUM)
+            .child(div().text_size(px(16.)).child(if toast.ok { IconName::CircleCheck } else { IconName::CircleAlert }))
+            .child(toast.text.clone());
         Some(
             div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(28.))
                 .flex()
-                .items_center()
-                .gap_2()
-                .px_3p5()
-                .py_2()
-                .text_size(px(13.))
-                .bg(col(if ok { HOVER } else { HOVER }))
-                .text_color(col(if ok { TEXT } else { PRIMARY }))
-                .child(div().text_size(px(15.)).child(if ok { IconName::CircleCheck } else { IconName::CircleAlert }))
-                .child(text),
+                .justify_center()
+                .child(pill.with_spring(SharedString::from(format!("toast-{}", toast.seq)), SpringAnimation::new(TOAST_SPRING).to(shown).from(0.), |pill, value| pill.top(px((1. - value) * 80.)).opacity(value.clamp(0., 1.))))
+                .into_any_element(),
         )
     }
 
@@ -953,6 +978,7 @@ impl Shell {
             .flex_col()
             .gap_6()
             .child(card().flex().flex_col().child(connection).child(routing))
+            .children(self.render_logo_picker(&row.id, cx))
             .child(self.render_provider_models(&row.id, row.auto, row.kind == "api-key", cx))
             .into_any_element()
     }
@@ -1058,12 +1084,22 @@ impl Shell {
             card().p_5().flex().flex_col().gap_3().child(div().flex().flex_col().gap_1().child(section_title(title)).child(muted(hint).text_size(px(13.))))
         };
         let themes = [(ThemeChoice::Light, "Light", IconName::Sun), (ThemeChoice::Dark, "Dark", IconName::Moon), (ThemeChoice::System, "System", IconName::Monitor)];
-        let theme_row = segmented().children(themes.into_iter().map(|(choice, label, name)| {
-            chip(SharedString::from(format!("theme-{label}")), self.theme == choice).child(div().text_size(px(14.)).child(name)).child(label.to_uppercase()).on_click(cx.listener(move |shell, _, _, cx| {
-                shell.set_theme(choice);
-                cx.notify();
-            }))
-        }));
+        let theme_index = themes.iter().position(|(choice, _, _)| *choice == self.theme).unwrap_or(0);
+        let theme_row = slider(
+            "theme",
+            theme_index,
+            116.,
+            col(HOVER),
+            themes
+                .into_iter()
+                .map(|(choice, label, name)| {
+                    segment(SharedString::from(format!("theme-{label}")), self.theme == choice).child(div().text_size(px(15.)).child(name)).child(label).on_click(cx.listener(move |shell, _, _, cx| {
+                        shell.set_theme(choice);
+                        cx.notify();
+                    }))
+                })
+                .collect(),
+        );
         let auto = self.auto_settings.clone();
         let order = auto.as_ref().map(|auto| auto.order.clone()).unwrap_or_default();
         let last = order.len().saturating_sub(1);
@@ -1167,53 +1203,6 @@ impl Shell {
             .into_any_element()
     }
 
-    fn provider_tile(&self, row: &ProviderOverview, cx: &mut Context<Self>) -> Stateful<Div> {
-        let live = self.live(&row.id);
-        let state = activity(row, live);
-        let id = row.id.clone();
-        let badge = (!matches!(state, Activity::Active | Activity::NotConnected)).then(|| status_badge(state));
-        let note = match state {
-            Activity::NotConnected if row.kind == "api-key" => "Free API key".to_string(),
-            _ => detail(row, live),
-        };
-        card()
-            .id(SharedString::from(format!("tile-{}", row.id)))
-            .w(px(self.tile_width))
-            .flex_none()
-            .h(px(88.))
-            .px_4()
-            .flex()
-            .items_center()
-            .gap_3()
-            .cursor_pointer()
-            .hover(|style| style.bg(col(HOVER)))
-            .child(provider_mark(&row.id, 48.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(pixel(self.name_of(&row.id).to_uppercase()).truncate())
-                            .child(status_square(state)),
-                    )
-                    .child(div().text_size(px(13.)).text_color(col(MUTED)).truncate().child(note)),
-            )
-            .children(badge)
-            .on_click(cx.listener(move |shell, _, _, cx| {
-                shell.selected_provider = Some(id.clone());
-                shell.page = Page::Provider;
-                shell.message = None;
-                cx.notify();
-            }))
-    }
-
     fn key_badge(&self, account: &SavedAccount) -> Div {
         let state = self.status.as_ref().and_then(|status| status.accounts.iter().find(|state| state.account_id == account.id && state.provider == account.provider));
         let (activity, label) = match state.map(|state| state.status.as_str()) {
@@ -1263,38 +1252,6 @@ impl Shell {
             }))
     }
 
-    fn available_tile(&self, row: &ProviderOverview, cx: &mut Context<Self>) -> Stateful<Div> {
-        let id = row.id.clone();
-        card()
-            .id(SharedString::from(format!("tile-{}", row.id)))
-            .w(px(self.tile_width))
-            .flex_none()
-            .h(px(72.))
-            .px_4()
-            .flex()
-            .items_center()
-            .gap_3()
-            .cursor_pointer()
-            .hover(|style| style.bg(col(HOVER)))
-            .child(provider_mark(&row.id, 40.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(pixel(self.name_of(&row.id).to_uppercase()).truncate())
-                    .child(div().text_size(px(13.)).text_color(col(FAINT)).child(if row.kind == "api-key" { "Free API key" } else { "Sign in" })),
-            )
-            .child(icon_box(IconName::Plus, 28.))
-            .on_click(cx.listener(move |shell, _, _, cx| {
-                shell.selected_provider = Some(id.clone());
-                shell.page = Page::Provider;
-                shell.message = None;
-                cx.notify();
-            }))
-    }
-
     fn render_secret_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
         if !self.registry_locked() {
             return None;
@@ -1338,36 +1295,25 @@ impl Shell {
     }
 
     fn render_providers(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut ready = Vec::new();
-        let mut available = Vec::new();
-        for row in &self.overview {
-            if activity(row, self.live(&row.id)) == Activity::NotConnected {
-                available.push(self.available_tile(row, cx));
-            } else {
-                ready.push(self.provider_tile(row, cx));
-            }
-        }
-        let heading = |title: &'static str, note: String| {
-            div().flex().items_baseline().gap_3().child(section_title(title)).child(div().text_size(px(14.)).text_color(col(FAINT)).child(note))
+        let width = home::key_width(self.content_width);
+        let (ready, available): (Vec<&ProviderOverview>, Vec<&ProviderOverview>) = self.overview.iter().partition(|row| activity(row, self.live(&row.id)) != Activity::NotConnected);
+        let group = |title: &'static str, rows: Vec<&ProviderOverview>, cx: &mut Context<Self>| {
+            (!rows.is_empty()).then(|| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(div().flex().items_baseline().gap_2().child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(title)).child(div().text_size(px(14.)).text_color(col(FAINT)).child(rows.len().to_string())))
+                    .child(div().flex().flex_wrap().gap(px(home::GAP)).children(rows.into_iter().map(|row| self.provider_key(row, cx).w(px(width)).flex_none())))
+            })
         };
-        let ready_count = ready.len();
-        let available_count = available.len();
         div()
             .flex()
             .flex_col()
             .gap_8()
             .children(self.render_secret_banner(cx))
-            .children((ready_count > 0).then(|| {
-                div().flex().flex_col().gap_4().child(heading("Connected", ready_count.to_string())).child(div().flex().flex_wrap().gap_4().children(ready))
-            }))
-            .children((available_count > 0).then(|| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(heading("Add a provider", "Free keys take a minute. Pick one to paste its key.".into()))
-                    .child(div().flex().flex_wrap().gap_4().children(available))
-            }))
+            .children(group("Connected", ready, cx))
+            .children(group("Add a provider", available, cx))
             .children(self.overview.is_empty().then(|| empty_state(IconName::LayoutGrid, "Loading providers", "The list appears in a moment.")))
             .child(
                 card()
@@ -1521,17 +1467,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{start_view, tile_width, Page};
-
-    #[test]
-    fn fills_each_row_of_provider_tiles() {
-        let width = tile_width(1230., false);
-        let content = 1230. - 80.;
-        let columns = ((content + 16.) / (width + 16.)).round();
-        assert!(width >= 220.);
-        assert!((columns * width + (columns - 1.) * 16. - content).abs() <= columns);
-        assert_eq!(tile_width(240., true), 220.);
-    }
+    use super::{start_view, Page};
 
     #[test]
     fn opens_the_page_named_in_the_environment() {

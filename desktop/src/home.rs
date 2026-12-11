@@ -4,9 +4,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::glyph::{bars, bitmap_dots, dot_text, ease, fit_pitch, monogram, paint_dots, power_icon, scale_to_rows, Dot};
-use crate::overview::{activity, Activity, ProviderOverview};
-use crate::pixel_logos::pixel_logo;
+use crate::glyph::{bars, bitmap_dots, check_icon, copy_icon, dot_text, ease, fit_pitch, monogram, paint_dots, power_icon, scale_to_rows, Dot};
+use crate::overview::{activity, detail, Activity, ProviderOverview};
+use crate::pixel_logos::{brand_color, pixel_logo};
 use crate::status::{now_ms, RequestLog};
 use crate::ui::*;
 use crate::{Health, Page, Shell};
@@ -120,8 +120,107 @@ impl Shell {
         }
     }
 
+    pub(crate) fn logo_rows(&self, id: &str) -> [u32; 24] {
+        self.custom_logos.get(id).or_else(|| pixel_logo(id)).copied().unwrap_or_else(|| monogram(&self.name_of(id)))
+    }
+
+    pub(crate) fn brand(&self, id: &str) -> Option<Rgba> {
+        brand_color(id).filter(|_| !self.custom_logos.contains_key(id)).map(rgb)
+    }
+
+    pub(crate) fn logo_tile(&self, id: &str, size: f32) -> Div {
+        let icon = (size * 0.67).round();
+        div()
+            .size(px(size))
+            .flex_none()
+            .rounded(px(size * 0.22))
+            .bg(col(HOVER))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(paint_dots(icon, icon, bitmap_dots(&self.logo_rows(id), icon / 24., self.brand(id).unwrap_or(col(TEXT)))))
+    }
+
+    pub(crate) fn toast_visible(&self) -> bool {
+        self.toast.as_ref().is_some_and(|toast| toast.at.elapsed() < toast.life() + crate::TOAST_EXIT)
+    }
+
+    pub(crate) fn choose_logo(&mut self, id: String, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Use as logo".into()) });
+        let root = self.gateway.config.root.clone();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let rows = crate::logos::pixelate_file(&path)?;
+                    crate::logos::save(&root, &id, &rows).map(|_| (id, rows))
+                })
+                .await;
+            this.update(cx, |shell, cx| {
+                match result {
+                    Ok((id, rows)) => {
+                        shell.custom_logos.insert(id, rows);
+                        shell.message = Some((true, "Logo updated".into()));
+                    }
+                    Err(error) => shell.message = Some((false, error)),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn reset_logo(&mut self, id: &str) {
+        match crate::logos::remove(&self.gateway.config.root, id) {
+            Ok(()) => {
+                self.custom_logos.remove(id);
+                self.message = Some((true, "Back to the letter".into()));
+            }
+            Err(error) => self.message = Some((false, error)),
+        }
+    }
+
+    pub(crate) fn render_logo_picker(&self, id: &str, cx: &mut Context<Self>) -> Option<Div> {
+        if pixel_logo(id).is_some() {
+            return None;
+        }
+        let custom = self.custom_logos.contains_key(id);
+        let pick = id.to_string();
+        let reset = id.to_string();
+        Some(
+            card()
+                .p_5()
+                .flex()
+                .items_center()
+                .gap_5()
+                .child(self.logo_tile(id, 72.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child("Logo"))
+                        .child(muted(if custom { "Drawn from your picture." } else { "The first letter until you pick a picture. PNG, JPEG, WebP or GIF; it is redrawn in pixels." }).text_size(px(13.))),
+                )
+                .when(custom, |this| {
+                    this.child(button("logo-reset", "Use the letter", None, Tone::Outline, true).on_click(cx.listener(move |shell, _, _, cx| {
+                        shell.reset_logo(&reset);
+                        cx.notify();
+                    })))
+                })
+                .child(button("logo-pick", "Choose picture", Some(IconName::Plus), Tone::Primary, true).on_click(cx.listener(move |shell, _, _, cx| {
+                    shell.choose_logo(pick.clone(), cx);
+                }))),
+        )
+    }
+
     pub(crate) fn animating(&self) -> bool {
-        self.splash.is_some() || (self.page == Page::Home && self.seen.values().any(|at| at.elapsed() < TRAIN_FOR + FLIP_FOR))
+        self.splash.is_some() || self.toast_visible() || (self.page == Page::Home && self.seen.values().any(|at| at.elapsed() < TRAIN_FOR + FLIP_FOR))
     }
 
     fn seen_for(&self, request: &RequestLog) -> Option<Duration> {
@@ -319,6 +418,7 @@ impl Shell {
         let enabled = !self.busy && self.health != Health::Starting;
         let running = self.health == Health::Online || self.running;
         let address = self.api_url().trim_start_matches("http://").to_string();
+        let (host, rest) = address.split_once(':').map(|(host, rest)| (host.to_string(), format!(":{rest}"))).unwrap_or((address.clone(), String::new()));
         let power = bitmap_dots(&power_icon(), 2., if running { rgb(PAPER) } else { rgb(INK) });
         div()
             .w(px(width))
@@ -343,25 +443,23 @@ impl Shell {
                             .min_w_0()
                             .rounded(px(16.))
                             .bg(rgb(INK))
-                            .px(px(14.))
-                            .py(px(12.))
+                            .pl(px(16.))
+                            .pr(px(14.))
                             .flex()
-                            .flex_col()
-                            .justify_center()
-                            .gap(px(4.))
+                            .items_center()
+                            .gap_3()
                             .cursor_pointer()
                             .hover(|style| style.bg(rgb(0x262626)))
-                            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(PAPER)).whitespace_nowrap().overflow_hidden().child(address))
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
                                     .flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .text_size(px(12.))
-                                    .text_color(rgb(if self.copied { RED } else { 0x9a9b9b }))
-                                    .child(div().text_size(px(12.)).child(if self.copied { IconName::Check } else { IconName::Copy }))
-                                    .child(if self.copied { "copied" } else { "copy url" }),
+                                    .flex_col()
+                                    .child(div().text_size(px(18.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(PAPER)).truncate().child(host))
+                                    .child(div().text_size(px(14.)).line_height(px(20.)).text_color(rgb(if self.copied { RED } else { 0x858686 })).truncate().child(if self.copied { "copied".to_string() } else { rest })),
                             )
+                            .child(paint_dots(24., 24., bitmap_dots(&if self.copied { check_icon() } else { copy_icon() }, 1., rgb(if self.copied { RED } else { 0x858686 }))))
                             .on_click(cx.listener(|shell, _, _, cx| {
                                 shell.copy_url(cx);
                                 cx.notify();
@@ -489,24 +587,42 @@ impl Shell {
             .when(requests.is_empty(), |this| this.child(div().px(px(14.)).child(muted(if self.health == Health::Online { "Waiting for the first request." } else { "Run the gateway and point an agent at it." }))))
     }
 
+    pub(crate) fn provider_key(&self, row: &ProviderOverview, cx: &mut Context<Self>) -> Stateful<Div> {
+        let live = self.live(&row.id);
+        let state = activity(row, live);
+        let paper = if is_dark() { rgb(PAPER) } else { rgb(0xffffff) };
+        let busy = self.requests().iter().any(|request| request.provider == row.id && self.seen_for(request).is_some_and(|elapsed| elapsed < TRAIN_FOR));
+        let name = self.name_of(&row.id);
+        let rows = self.logo_rows(&row.id);
+        let brand = self.brand(&row.id);
+        let (look, corner, note) = match state {
+            Activity::NotConnected => (
+                Look { bg: col(HOVER), fg: col(TEXT), sub: col(FAINT), edge: col(CANVAS), logo: brand.unwrap_or(col(MUTED)) },
+                plus_mark(col(FAINT)),
+                if row.kind == "api-key" { "free key".to_string() } else { "sign in".to_string() },
+            ),
+            Activity::Inactive => (
+                Look { bg: rgb(0x2a2a2a), fg: rgb(0x858686), sub: rgb(0x858686), edge: rgb(0x1a1a1a), logo: rgb(0x858686) },
+                led(rgb(RED), true),
+                "down".to_string(),
+            ),
+            _ => (
+                Look { bg: paper, fg: rgb(INK), sub: rgb(0x585959), edge: rgb(0x9fa0a0), logo: brand.unwrap_or(rgb(INK)) },
+                led(rgb(INK), busy),
+                if state == Activity::Degraded { state.label().to_lowercase() } else { self.last_latency(&row.id).map(|ms| format!("{:.2}s", ms as f64 / 1000.)).unwrap_or_else(|| detail(row, live)) },
+            ),
+        };
+        let id = row.id.clone();
+        key(SharedString::from(format!("key-{}", row.id)), look, paint_dots(48., 48., bitmap_dots(&rows, 2., look.logo)).into_any_element(), corner, name, note).on_click(cx.listener(move |shell, _, _, cx| {
+            shell.selected_provider = Some(id.clone());
+            shell.page = Page::Provider;
+            shell.message = None;
+            cx.notify();
+        }))
+    }
+
     fn render_keys(&self, cx: &mut Context<Self>) -> Div {
-        let dark = is_dark();
-        let paper = if dark { PAPER } else { 0xffffff };
-        let keys = self.connected().into_iter().map(|(row, state)| {
-            let down = state == Activity::Inactive;
-            let busy = self.requests().iter().any(|request| request.provider == row.id && self.seen_for(request).is_some_and(|elapsed| elapsed < TRAIN_FOR));
-            let (bg, fg, sub) = if down { (0x2a2a2a, 0x858686, 0x858686) } else { (paper, INK, 0x585959) };
-            let note = if down { "down".to_string() } else { self.last_latency(&row.id).map(|ms| format!("{:.2}s", ms as f64 / 1000.)).unwrap_or_else(|| state.label().to_lowercase()) };
-            let id = row.id.clone();
-            let led = div().size(px(9.)).rounded_full().border(px(1.5)).border_color(rgb(if down { RED } else { INK })).when(down, |this| this.bg(rgb(RED))).when(busy && !down, |this| this.bg(rgb(INK)));
-            let logo = paint_dots(48., 48., bitmap_dots(pixel_logo(&row.id).unwrap_or(&monogram(&self.name_of(&row.id))), 2., rgb(fg))).into_any_element();
-            key(SharedString::from(format!("key-{}", row.id)), bg, fg, sub, logo, led.into_any_element(), self.name_of(&row.id), note).on_click(cx.listener(move |shell, _, _, cx| {
-                shell.selected_provider = Some(id.clone());
-                shell.page = Page::Provider;
-                shell.message = None;
-                cx.notify();
-            }))
-        });
+        let keys: Vec<Stateful<Div>> = self.connected().into_iter().map(|(row, _)| self.provider_key(row, cx).flex_1().min_w_0().max_w(px(180.))).collect();
         let plus: [u32; 24] = std::array::from_fn(|y| match y {
             2..=8 | 15..=21 => 0b0000_0000_0111_1110_0000_0000,
             9..=14 => 0b0011_1111_1111_1111_1111_1100,
@@ -517,7 +633,7 @@ impl Shell {
             .flex_1()
             .min_w_0()
             .max_w(px(180.))
-            .h(px(136.))
+            .h(px(KEY_HEIGHT))
             .rounded(px(18.))
             .bg(rgb(RED))
             .border_b(px(3.))
@@ -528,46 +644,72 @@ impl Shell {
             .cursor_pointer()
             .hover(|style| style.opacity(0.92))
             .child(paint_dots(72., 72., bitmap_dots(&plus, 3., rgb(INK))))
-        .on_click(cx.listener(|shell, _, _, cx| {
-            shell.page = Page::Providers;
-            shell.message = None;
-            cx.notify();
-        }));
+            .on_click(cx.listener(|shell, _, _, cx| {
+                shell.page = Page::Providers;
+                shell.message = None;
+                cx.notify();
+            }));
         tile().p(px(20.)).flex().gap(px(10.)).children(keys).child(add)
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn key(id: impl Into<ElementId>, bg: u32, fg: u32, sub: u32, logo: AnyElement, led: AnyElement, name: String, note: String) -> Stateful<Div> {
+pub const KEY_HEIGHT: f32 = 136.;
+pub const KEY_MIN: f32 = 160.;
+
+pub fn key_width(width: f32) -> f32 {
+    let columns = ((width + GAP) / (KEY_MIN + GAP)).floor().max(1.);
+    ((width - GAP * (columns - 1.)) / columns).floor()
+}
+
+#[derive(Clone, Copy)]
+pub struct Look {
+    bg: Rgba,
+    fg: Rgba,
+    sub: Rgba,
+    edge: Rgba,
+    logo: Rgba,
+}
+
+fn led(color: Rgba, lit: bool) -> AnyElement {
+    div().size(px(9.)).rounded_full().border(px(1.5)).border_color(color).when(lit, |this| this.bg(color)).into_any_element()
+}
+
+fn plus_mark(color: Rgba) -> AnyElement {
+    let rows: [u32; 24] = std::array::from_fn(|y| match y {
+        0..=2 | 6..=8 => 0b0000_0000_0000_0000_0011_1000,
+        3..=5 => 0b0000_0000_0000_0001_1111_1111,
+        _ => 0,
+    });
+    paint_dots(9., 9., bitmap_dots(&rows, 1., color).into_iter().map(|dot| Dot { x: dot.x - 15., ..dot }).collect()).into_any_element()
+}
+
+fn key(id: impl Into<ElementId>, look: Look, logo: AnyElement, corner: AnyElement, name: String, note: String) -> Stateful<Div> {
     div()
         .id(id.into())
-        .flex_1()
-        .min_w_0()
-        .max_w(px(180.))
-        .h(px(136.))
+        .h(px(KEY_HEIGHT))
         .rounded(px(18.))
-        .bg(rgb(bg))
+        .bg(look.bg)
         .border_b(px(3.))
-        .border_color(rgb(if bg == RED { 0xb81f35 } else if bg == 0x2a2a2a { 0x1a1a1a } else { 0x9fa0a0 }))
+        .border_color(look.edge)
         .p(px(14.))
         .flex()
         .flex_col()
         .justify_between()
         .cursor_pointer()
         .hover(|style| style.opacity(0.92))
-        .child(div().flex().justify_between().items_start().child(logo).child(led))
+        .child(div().flex().justify_between().items_start().child(logo).child(corner))
         .child(
             div()
                 .flex()
                 .flex_col()
-                .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(fg)).truncate().child(name))
-                .child(div().text_size(px(12.)).text_color(rgb(sub)).truncate().child(note)),
+                .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(look.fg).truncate().child(name))
+                .child(div().text_size(px(12.)).text_color(look.sub).truncate().child(note)),
         )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{age_label, median_seconds, minute_buckets, requests_per_minute, seconds_text, track_rows};
+    use super::{age_label, key_width, median_seconds, minute_buckets, requests_per_minute, seconds_text, track_rows};
     use crate::status::RequestLog;
 
     fn request(created_at: i64, status: &str, latency_ms: Option<i64>) -> RequestLog {
@@ -604,6 +746,16 @@ mod tests {
         assert_eq!(age_label(0, 42_000), "42s");
         assert_eq!(age_label(0, 3 * 60_000), "3m");
         assert_eq!(age_label(0, 2 * 3_600_000), "2h");
+    }
+
+    #[test]
+    fn fills_each_row_of_keys() {
+        assert_eq!(key_width(1100.), 173.);
+        assert_eq!(key_width(100.), 100.);
+        let width = key_width(1360.);
+        let columns = ((1360. + 12.) / (width + 12.)).floor();
+        assert!(width >= 160.);
+        assert!(columns * width + (columns - 1.) * 12. <= 1360.);
     }
 
     #[test]

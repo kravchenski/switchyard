@@ -21,6 +21,30 @@ const LOGOS: [(&str, [u32; 24]); 20] = [
     ("zai", [0x000000, 0x000000, 0x000000, 0x1ff3fe, 0x3fe7fc, 0x3fcff8, 0x000ff0, 0x001ff0, 0x003fe0, 0x007fc0, 0x007f80, 0x00ff80, 0x01ff00, 0x01fe00, 0x03fc00, 0x07fc00, 0x0ff800, 0x0ff000, 0x1ff3fc, 0x3fe7fc, 0x7fcff8, 0x000000, 0x000000, 0x000000]),
 ];
 
+const BRANDS: [(&str, u32); 17] = [
+    ("aion", 0x7c5cff),
+    ("bigmodel", 0x3859ff),
+    ("cerebras", 0xf15a29),
+    ("cloudflare", 0xf38020),
+    ("cohere", 0xff7759),
+    ("deepseek", 0x4d6bfe),
+    ("gemini", 0x3186ff),
+    ("github-models", 0x8957e5),
+    ("google", 0x4285f4),
+    ("groq", 0xf55036),
+    ("huggingface", 0xff9d00),
+    ("kilo", 0xe0b000),
+    ("mistral", 0xfa520f),
+    ("nvidia", 0x76b900),
+    ("openrouter", 0x6467f2),
+    ("qwen", 0x615ced),
+    ("sambanova", 0xee7624),
+];
+
+pub fn brand_color(provider: &str) -> Option<u32> {
+    BRANDS.iter().find(|(id, _)| *id == provider).map(|(_, color)| *color)
+}
+
 pub fn pixel_logo(provider: &str) -> Option<&'static [u32; 24]> {
     LOGOS.iter().find(|(id, _)| *id == provider).map(|(_, rows)| rows)
 }
@@ -28,6 +52,13 @@ pub fn pixel_logo(provider: &str) -> Option<&'static [u32; 24]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gives_brands_their_color_and_leaves_the_rest_to_the_theme() {
+        assert_eq!(super::brand_color("nvidia"), Some(0x76b900));
+        assert_eq!(super::brand_color("opencode-zen"), None);
+        assert_eq!(super::brand_color("unknown"), None);
+    }
 
     #[test]
     fn draws_a_pixel_logo_for_every_provider_logo() {

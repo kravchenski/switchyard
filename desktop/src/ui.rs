@@ -79,11 +79,6 @@ pub fn provider_mark(id: &str, size: f32) -> Div {
     }
 }
 
-pub fn status_square(activity: Activity) -> Div {
-    let color = col(activity_color(activity));
-    div().size(px(8.)).flex_none().map(|this| if activity == Activity::NotConnected { this.border_1().border_color(color) } else { this.bg(color) })
-}
-
 pub fn status_badge(activity: Activity) -> Div {
     labeled_badge(activity, activity.label())
 }
@@ -264,6 +259,34 @@ pub fn empty_state(name: IconName, title: impl Into<SharedString>, description: 
     card().py_10().px_8().flex().flex_col().items_center().gap_2().child(icon_box(name, 40.).mb_2()).child(section_title(title)).child(muted(description))
 }
 
-pub fn segmented() -> Div {
-    div().flex().flex_none().gap_1().p(px(3.)).border_1().border_color(col(BORDER)).self_start()
+pub const SEGMENT_HEIGHT: f32 = 34.;
+const SLIDE: SpringConfig = SpringConfig::new(420., 34., 1.);
+
+pub fn segment(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
+    div()
+        .id(id.into())
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .rounded_full()
+        .text_size(px(14.))
+        .font_weight(FontWeight::MEDIUM)
+        .cursor_pointer()
+        .when(selected, |this| this.text_color(col(CANVAS)))
+        .when(!selected, |this| this.text_color(col(MUTED)).hover(|style| style.text_color(col(TEXT))))
+}
+
+pub fn slider(id: &'static str, selected: usize, width: f32, track: Rgba, segments: Vec<Stateful<Div>>) -> Div {
+    let thumb = div().absolute().top(px(4.)).left(px(4.)).w(px(width)).h(px(SEGMENT_HEIGHT)).rounded_full().bg(col(TEXT));
+    div()
+        .relative()
+        .flex()
+        .flex_none()
+        .self_start()
+        .p(px(4.))
+        .rounded_full()
+        .bg(track)
+        .child(thumb.with_spring(id, SpringAnimation::new(SLIDE).to(selected as f32 * width), |thumb, x| thumb.left(px(4. + x))))
+        .children(segments.into_iter().map(|segment| segment.w(px(width)).h(px(SEGMENT_HEIGHT)).flex_none()))
 }

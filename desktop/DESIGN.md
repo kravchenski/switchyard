@@ -44,11 +44,17 @@ Red means traffic or trouble. It is never decoration.
 - **Latency.** The median of recent successful requests in dot digits and the last 30 requests as a histogram, failures in red.
 - **Departures.** The last five requests in plain rows: age, model, provider, seconds, FAIL or SLOW. New rows flip in.
 - **Keys.** One light key per connected provider with its logo drawn in pixels, a ring that fills while it serves, and the last latency; a red Add key opens Providers.
-- **Splash.** On launch: the wordmark lights up behind a sweep, provider logos connect one by one along a dot rail, then the yard opens.
+- **Splash.** On launch: the wordmark (Inter Display SemiBold rasterized to 11 rows of dots) lights up behind a sweep, provider logos connect one by one along a dot rail, and the yard opens once the rail is full.
+
+## Logos and motion
+
+- Provider logos are 24 × 24 pixel bitmaps in their brand color (`pixel_logos.rs`); a provider without one gets a pixel monogram of its first letter.
+- A picture picked on a provider page is redrawn into the same 24 × 24 grid and kept in `data/logos/<id>.txt` (at most 8 MB and 4096 px a side).
+- The tab pill and the theme switch slide their thumb on a spring; messages rise from the bottom as a pill and slide away after a few seconds.
 
 ## Components
 
-- **Tab.** A rounded label in the nav pill. Selected is inverted: `TEXT` fill, `CANVAS` text.
+- **Tab and switch.** Rounded labels on a track; a `TEXT` thumb slides under the selected one.
 - **Button.** Primary is a red block with dark text. Outline is a 1 px `TEXT` frame that inverts on hover. Danger is a red frame that fills on hover.
 - **Badge.** Uppercase bold label in a 1 px frame of its status color. A failing provider gets a solid red block.
 - **Status square.** 8 px: filled `TEXT` when ready, red when failing, an empty frame when not connected.
