@@ -2,11 +2,11 @@ use std::time::Duration;
 
 use gpui_kit::*;
 
-use crate::glyph::{bitmap_dots, dot_text, paint_dots, Dot};
+use crate::glyph::{bitmap_dots, dot_text, monogram, paint_dots, Dot};
 use crate::overview::Activity;
 use crate::pixel_logos::pixel_logo;
 use crate::ui::*;
-use crate::{update, Shell};
+use crate::Shell;
 
 pub const SPLASH_MIN: Duration = Duration::from_millis(2900);
 pub const SPLASH_MAX: Duration = Duration::from_millis(6000);
@@ -58,10 +58,7 @@ impl Shell {
             } else {
                 col(DOT_OFF)
             };
-            match pixel_logo(&id) {
-                Some(rows) => paint_dots(40., 40., bitmap_dots(rows, 40. / 24., color)).into_any_element(),
-                None => div().size(px(40.)).flex().items_center().justify_center().text_size(px(26.)).font_weight(FontWeight::BOLD).text_color(color).child(id.chars().next().unwrap_or('?').to_ascii_uppercase().to_string()).into_any_element(),
-            }
+            paint_dots(40., 40., bitmap_dots(pixel_logo(&id).unwrap_or(&monogram(&self.name_of(&id))), 40. / 24., color))
         });
         let finish = LOGOS_AT + (count as f32 + 1.) * LOGO_STEP;
         let progress = ((t - SWEEP * 0.6) / (finish - SWEEP * 0.6)).clamp(0., 1.);
@@ -75,16 +72,6 @@ impl Shell {
                 round: true,
             })
             .collect();
-        let online = count.saturating_sub(self.connected_down());
-        let status = if t < LOGOS_AT {
-            "starting the gateway".to_string()
-        } else if progress < 1. {
-            "connecting providers".to_string()
-        } else if count == 0 {
-            "ready · connect a provider to open a track".to_string()
-        } else {
-            format!("ready · {online} of {count} tracks open")
-        };
         div()
             .size_full()
             .relative()
@@ -96,21 +83,7 @@ impl Shell {
             .text_color(col(TEXT))
             .child(paint_dots(word.width, word.height, dots))
             .child(div().mt(px(56.)).h(px(40.)).flex().gap(px(26.)).children(logos))
-            .child(div().mt(px(36.)).child(paint_dots(RAIL as f32 * 10. - 5., 5., rail)))
-            .child(div().mt(px(18.)).text_size(px(13.)).text_color(col(if progress < 1. { MUTED } else { TEXT })).child(status))
-            .child(
-                div()
-                    .absolute()
-                    .left(px(32.))
-                    .right(px(32.))
-                    .bottom(px(24.))
-                    .flex()
-                    .justify_between()
-                    .text_size(px(12.))
-                    .text_color(col(FAINT))
-                    .child(update::app_version().map(|version| format!("v{version}")).unwrap_or_else(|| "dev".into()))
-                    .child(self.api_url().trim_start_matches("http://").to_string()),
-            )
+            .child(div().mt(px(40.)).child(paint_dots(RAIL as f32 * 10. - 5., 5., rail)))
             .into_any_element()
     }
 
@@ -123,9 +96,6 @@ impl Shell {
             .collect()
     }
 
-    fn connected_down(&self) -> usize {
-        self.splash_providers().iter().filter(|(_, state)| *state == Activity::Inactive).count()
-    }
 }
 
 #[cfg(test)]

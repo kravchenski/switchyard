@@ -4,7 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::glyph::{bars, bitmap_dots, dot_text, ease, fit_pitch, paint_dots, power_icon, scale_to_rows, Dot};
+use crate::glyph::{bars, bitmap_dots, dot_text, ease, fit_pitch, monogram, paint_dots, power_icon, scale_to_rows, Dot};
 use crate::overview::{activity, Activity, ProviderOverview};
 use crate::pixel_logos::pixel_logo;
 use crate::status::{now_ms, RequestLog};
@@ -499,10 +499,7 @@ impl Shell {
             let note = if down { "down".to_string() } else { self.last_latency(&row.id).map(|ms| format!("{:.2}s", ms as f64 / 1000.)).unwrap_or_else(|| state.label().to_lowercase()) };
             let id = row.id.clone();
             let led = div().size(px(9.)).rounded_full().border(px(1.5)).border_color(rgb(if down { RED } else { INK })).when(down, |this| this.bg(rgb(RED))).when(busy && !down, |this| this.bg(rgb(INK)));
-            let logo = match pixel_logo(&row.id) {
-                Some(rows) => paint_dots(48., 48., bitmap_dots(rows, 2., rgb(fg))).into_any_element(),
-                None => div().size(px(48.)).flex().items_center().text_size(px(32.)).font_weight(FontWeight::BOLD).text_color(rgb(fg)).child(self.name_of(&row.id).chars().next().unwrap_or('?').to_string()).into_any_element(),
-            };
+            let logo = paint_dots(48., 48., bitmap_dots(pixel_logo(&row.id).unwrap_or(&monogram(&self.name_of(&row.id))), 2., rgb(fg))).into_any_element();
             key(SharedString::from(format!("key-{}", row.id)), bg, fg, sub, logo, led.into_any_element(), self.name_of(&row.id), note).on_click(cx.listener(move |shell, _, _, cx| {
                 shell.selected_provider = Some(id.clone());
                 shell.page = Page::Provider;
@@ -511,20 +508,26 @@ impl Shell {
             }))
         });
         let plus: [u32; 24] = std::array::from_fn(|y| match y {
-            5..=9 | 14..=18 => 0b0000_0000_0011_1100_0000_0000,
-            10..=13 => 0b0000_0111_1111_1111_1110_0000,
+            2..=8 | 15..=21 => 0b0000_0000_0111_1110_0000_0000,
+            9..=14 => 0b0011_1111_1111_1111_1111_1100,
             _ => 0,
         });
-        let add = key(
-            "key-add",
-            RED,
-            INK,
-            INK,
-            paint_dots(48., 48., bitmap_dots(&plus, 2., rgb(INK))).into_any_element(),
-            div().into_any_element(),
-            "Add".into(),
-            "free key".into(),
-        )
+        let add = div()
+            .id("key-add")
+            .flex_1()
+            .min_w_0()
+            .max_w(px(180.))
+            .h(px(136.))
+            .rounded(px(18.))
+            .bg(rgb(RED))
+            .border_b(px(3.))
+            .border_color(rgb(0xb81f35))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(|style| style.opacity(0.92))
+            .child(paint_dots(72., 72., bitmap_dots(&plus, 3., rgb(INK))))
         .on_click(cx.listener(|shell, _, _, cx| {
             shell.page = Page::Providers;
             shell.message = None;

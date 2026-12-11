@@ -50,6 +50,16 @@ pub fn glyph(ch: char) -> [&'static str; 7] {
         'D' => ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
         'E' => ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
         'F' => ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+        'G' => ["01110", "10001", "10000", "10111", "10001", "10001", "01111"],
+        'J' => ["00111", "00010", "00010", "00010", "00010", "10010", "01100"],
+        'K' => ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+        'M' => ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
+        'N' => ["10001", "10001", "11001", "10101", "10011", "10001", "10001"],
+        'P' => ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+        'Q' => ["01110", "10001", "10001", "10001", "10101", "10010", "01101"],
+        'U' => ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
+        'X' => ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+        'Z' => ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
         'H' => ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
         'I' => ["111", "010", "010", "010", "010", "010", "111"],
         'L' => ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
@@ -119,6 +129,28 @@ pub fn scale_to_rows(values: &[i64], rows: usize) -> Vec<usize> {
     values.iter().map(|value| if *value <= 0 { 0 } else { ((*value as f64 / max) * rows as f64).ceil().clamp(1., rows as f64) as usize }).collect()
 }
 
+pub fn monogram(name: &str) -> [u32; 24] {
+    let letter = name.chars().find(char::is_ascii_alphanumeric).unwrap_or('?').to_ascii_uppercase();
+    let rows = glyph(letter);
+    let width = rows[0].len();
+    let left = (24 - width * 3) / 2;
+    let mut bitmap = [0u32; 24];
+    for (row, bits) in rows.iter().enumerate() {
+        for (column, bit) in bits.chars().enumerate() {
+            if bit != '1' {
+                continue;
+            }
+            for dy in 0..3 {
+                for dx in 0..3 {
+                    let x = left + column * 3 + dx;
+                    bitmap[1 + row * 3 + dy] |= 1 << (23 - x);
+                }
+            }
+        }
+    }
+    bitmap
+}
+
 pub fn bitmap_dots(rows: &[u32; 24], cell: f32, color: Rgba) -> Vec<Dot> {
     let mut dots = Vec::new();
     for (y, row) in rows.iter().enumerate() {
@@ -156,7 +188,7 @@ pub fn ease(progress: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{bars, dot_text, fit_pitch, power_icon, scale_to_rows, text_columns};
+    use super::{bars, dot_text, fit_pitch, monogram, power_icon, scale_to_rows, text_columns};
     use gpui_kit::rgb;
 
     #[test]
@@ -191,6 +223,16 @@ mod tests {
         assert_eq!(scale_to_rows(&[], 8), Vec::<usize>::new());
         let chart = bars(&[2, 0], 3, 10., 0.5, |lit, _| if lit { rgb(0xffffff) } else { rgb(0x000000) });
         assert_eq!(chart.dots.iter().filter(|dot| dot.color == rgb(0xffffff)).count(), 2);
+    }
+
+    #[test]
+    fn draws_a_monogram_from_the_first_letter() {
+        let ovh = monogram("OVHcloud AI");
+        assert_eq!(ovh, monogram("o"));
+        assert_ne!(ovh, monogram("xAI"));
+        assert_eq!(ovh.iter().map(|row| row.count_ones()).sum::<u32>(), 9 * 16);
+        assert_eq!(ovh[0], 0);
+        assert!(ovh[1] & (1 << (23 - 7)) != 0);
     }
 
     #[test]
