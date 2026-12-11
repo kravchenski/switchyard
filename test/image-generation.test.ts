@@ -5,7 +5,6 @@ import { aspectRatio, parseSize, type ImageProvider } from '../src/core/images/i
 import { ProviderError } from '../src/core/providers/errors.ts';
 import { createCloudflareImages } from '../src/providers/images/cloudflare.ts';
 import { createPollinationsImages } from '../src/providers/images/pollinations.ts';
-import { qwenImageSite } from '../src/providers/images/qwen-chat.ts';
 import { apiKeyProvider } from '../src/providers/catalog.ts';
 
 function fake(id: string, options: { fail?: boolean; available?: boolean } = {}): ImageProvider & { prompts: string[] } {
@@ -55,9 +54,6 @@ describe('image generation', () => {
     expect(aspectRatio(1024, 1365)).toBe('3:4');
   });
 
-  test('asks the Qwen chat for a text-to-image answer', () => {
-    expect(qwenImageSite(1792, 1024).modelFields!('qwen3.7-plus')).toMatchObject({ 'messages.*.chat_type': 't2i', size: '16:9', model: 'qwen3.7-plus' });
-  });
 
   test('calls Pollinations and Cloudflare with the prompt and size', async () => {
     const calls: Array<{ url: string; body?: string; auth?: string }> = [];

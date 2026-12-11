@@ -31,7 +31,6 @@ import type { ImageProvider } from '../core/images/images.ts';
 import { generateImages, listImageModels } from '../api/images.ts';
 import { createCloudflareImages } from '../providers/images/cloudflare.ts';
 import { createPollinationsImages } from '../providers/images/pollinations.ts';
-import { createQwenChatImages } from '../providers/images/qwen-chat.ts';
 import { collectChunks, ToolCallAssembler } from '../core/streaming/sse.ts';
 import { ProviderError, toHttpError } from '../core/providers/errors.ts';
 import { buildAgentChain, buildAutoChain } from '../core/router/auto-chain.ts';
@@ -44,7 +43,6 @@ import { listBrowserProfiles, loadGatewaySetting, loadModelStats, loadWebChatMod
 import { WebSignInStatus } from '../core/accounts/sign-in-status.ts';
 import { ProviderSettings } from '../core/providers/settings.ts';
 import { WEB_CHAT_SITES } from '../providers/web-chat-sites.ts';
-import { parseQwenStream, QWEN_CHAT_SITE } from '../providers/qwen/web.ts';
 import { gatewayStatus } from '../core/status.ts';
 import { Metrics, requestIdFrom } from '../observability/metrics.ts';
 import type { Database } from 'bun:sqlite';
@@ -58,9 +56,6 @@ import { BrowserChatSession, notSignedIn, type ChatSite, type WebChatModel } fro
 import { listProfiles, profileDir } from '../browser/profiles.ts';
 import { ProfileRotation } from '../core/accounts/profile-rotation.ts';
 import { DEFAULT_PROFILE } from '../core/accounts/sign-in-status.ts';
-import { createBrowserChatProvider, type BrowserChatProviderConfig } from '../providers/browser-chat-provider.ts';
-import { parseZaiStream, ZAI_CHAT_SITE } from '../providers/glm/web.ts';
-import { KIMI_CHAT_SITE, parseKimiStream } from '../providers/kimi/web.ts';
 import { BrowserHub, type BridgeSocket } from '../browser-bridge/hub.ts';
 import { handleMcpPost } from '../browser-bridge/mcp.ts';
 
@@ -233,39 +228,6 @@ function pinConversation(request: ChatRequest, profile: string) {
     conversationPins.set(key, profile);
 }
 
-function registerWebChat(id: string, ownedBy: string, site: ChatSite, parse: BrowserChatProviderConfig['parse']) {
-    const ensureSignIn = ensureWebChatSignIn(id, site);
-    registry.register(createBrowserChatProvider({
-        id,
-        ownedBy,
-        model: id,
-        site,
-        parse,
-        sessions: () => rotation.order(id).map(profile => ({ profile, session: browserSession(profile) })),
-        sessionsFor: request => {
-            const key = webConversationKey(request);
-            const pinned = key ? conversationPins.get(key) : undefined;
-            if (!pinned) return rotation.order(id).map(profile => ({ profile, session: browserSession(profile) }));
-            let entries = rotation.order(id).map(profile => ({ profile, session: browserSession(profile) }));
-            if (!entries.some(entry => entry.profile === pinned)) {
-                entries = [{ profile: pinned, session: browserSession(pinned) }, ...entries];
-            }
-            const continuation = Boolean(request.conversationId) || (request.messages?.length ?? 0) > 1;
-            const first = entries.find(entry => entry.profile === pinned)!;
-            return continuation ? [first] : [first, ...entries.filter(entry => entry !== first)];
-        },
-        health: () => signIns.health(id, accountProfiles()),
-        onResult: (profile, ok) => ok ? rotation.succeeded(id, profile) : rotation.failed(id, profile),
-        models: () => webChatModelsFor(site.id),
-        ensureSignIn,
-        pin: pinConversation,
-    }));
-}
-
-registerWebChat('qwen-chat', 'qwen-web', QWEN_CHAT_SITE, parseQwenStream);
-registerWebChat('glm-chat', 'z-ai-web', ZAI_CHAT_SITE, parseZaiStream);
-registerWebChat('kimi-chat', 'kimi-web', KIMI_CHAT_SITE, parseKimiStream);
-
 const providerSettings = new ProviderSettings({
     load: provider => loadProviderSetting(db(), provider),
     save: setting => saveProviderSetting(db(), setting),
@@ -391,8 +353,6 @@ async function refreshModelLists() {
     rebuildAutoChain();
 }
 
-const VISION_FIRST = 'qwen-chat';
-
 let chainOrder: string | undefined;
 
 function chainSettings() {
@@ -411,7 +371,7 @@ function rebuildAutoChain() {
         return [{ id: entry.id, provider: provider.id, fallback: provider.fallback ?? false, vision: capabilities.vision, nativeTools: capabilities.nativeTools }];
     });
     if (!config.AUTO_MODELS) router.setAutoModels(buildAutoChain(candidates, registry.stats, isAvailable, webOrder, webModels));
-    router.setChain(VISION_MODEL, buildAutoChain(candidates.filter(candidate => candidate.vision), registry.stats, isAvailable, [VISION_FIRST, ...webOrder], webModels));
+    router.setChain(VISION_MODEL, buildAutoChain(candidates.filter(candidate => candidate.vision), registry.stats, isAvailable, webOrder, webModels));
     router.setChain(AGENT_MODEL, buildAgentChain(candidates, registry.stats, router.autoChain(), isAvailable));
 }
 
@@ -1078,11 +1038,6 @@ app.post('/api/v1/chat/completions', async (c) => {
 });
 
 const imageProviders: ImageProvider[] = [
-    createQwenChatImages(
-        () => rotation.order('qwen-chat').map(profile => ({ profile, session: browserSession(profile) })),
-        () => signIns.health('qwen-chat', accountProfiles()).available,
-        ensureWebChatSignIn('qwen-chat', QWEN_CHAT_SITE),
-    ),
     createCloudflareImages(apiKeyProvider('cloudflare')!, () => parseKeyList(process.env.CLOUDFLARE_API_KEY)[0] ?? savedApiKey(credentialStore, 'cloudflare')),
     createPollinationsImages(),
 ];

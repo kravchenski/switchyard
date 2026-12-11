@@ -4,8 +4,7 @@ import { runAccountsCommand, type AccountsCliDeps } from '../src/cli/accounts.ts
 import { decodeJwtPayload, evaluateSignIn } from '../src/browser/sign-in.ts';
 import { WebSignInStatus, type SignInRecord } from '../src/core/accounts/sign-in-status.ts';
 import { addBrowserProfile, listBrowserProfiles, loadSignIn, loadSignIns, openDatabase, removeBrowserProfile, saveSignIn } from '../src/core/store/database.ts';
-import { KIMI_CHAT_SITE } from '../src/providers/kimi/web.ts';
-import { ZAI_CHAT_SITE } from '../src/providers/glm/web.ts';
+import { KIMI_CHAT_SITE, ZAI_CHAT_SITE } from './support/chat-sites.ts';
 import { siteForUrl } from '../src/providers/web-chat-sites.ts';
 
 const jwt = (payload: Record<string, unknown>) => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.sig`;
@@ -33,11 +32,6 @@ describe('web sign-in rules', () => {
     expect(decodeJwtPayload('single')).toBeUndefined();
   });
 
-  test('maps opened URLs to known web chats', () => {
-    expect(siteForUrl('https://chat.z.ai/c/123')?.id).toBe('glm-chat');
-    expect(siteForUrl('https://www.kimi.ai/')?.id).toBe('kimi-chat');
-    expect(siteForUrl('https://example.com/')).toBeUndefined();
-  });
 });
 
 describe('WebSignInStatus', () => {
@@ -137,11 +131,4 @@ describe('accounts CLI sign-in status', () => {
     ]);
   });
 
-  test('open checks the opened site after the window closes', async () => {
-    const { deps, lines, checked } = cli({ 'kimi-chat': true });
-    expect(await runAccountsCommand(['open', 'https://www.kimi.ai/'], deps)).toBe(0);
-    expect(checked).toEqual(['https://www.kimi.ai/']);
-    expect(lines.at(-1)).toBe('✓ kimi-chat  www.kimi.ai');
-    expect(await runAccountsCommand(['open', 'https://example.com/'], deps)).toBe(0);
-  });
 });

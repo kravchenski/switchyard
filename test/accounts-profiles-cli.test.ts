@@ -3,8 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { runAccountsCommand, type AccountsCliDeps } from '../src/cli/accounts.ts';
 import { buildOverview } from '../src/cli/overview.ts';
 import type { BrowserProfile } from '../src/browser/profiles.ts';
-import { KIMI_CHAT_SITE } from '../src/providers/kimi/web.ts';
-import { ZAI_CHAT_SITE } from '../src/providers/glm/web.ts';
+import { KIMI_CHAT_SITE, ZAI_CHAT_SITE } from './support/chat-sites.ts';
 
 function cli() {
   const profiles: BrowserProfile[] = [{ id: 'default', label: 'Main' }];

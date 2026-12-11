@@ -3,8 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { runAccountsCommand, type AccountsCliDeps } from '../src/cli/accounts.ts';
 import { buildOverview, formatOverview, type OverviewInput } from '../src/cli/overview.ts';
 import type { Credential } from '../src/core/accounts/credential-store.ts';
-import { KIMI_CHAT_SITE } from '../src/providers/kimi/web.ts';
-import { ZAI_CHAT_SITE } from '../src/providers/glm/web.ts';
+import { KIMI_CHAT_SITE, ZAI_CHAT_SITE } from './support/chat-sites.ts';
 
 const NOW = 10 * 60 * 60_000;
 

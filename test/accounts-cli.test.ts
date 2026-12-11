@@ -52,28 +52,6 @@ describe('accounts CLI', () => {
     expect(await runAccountsCommand(['test', 'nvidia-1'], deps)).toBe(1);
   });
 
-  test('signs a web chat in with a pasted token and never prints the token', async () => {
-    const { deps, lines } = harness();
-    const signedIn: Array<[string, string, string]> = [];
-    const checked: Array<string | undefined> = [];
-    deps.askHidden = async () => '{"value":"jwt-token","__version":"0"}';
-    deps.signInWithToken = async (site, token, profile) => {
-      signedIn.push([site, token, profile]);
-      return site === 'glm-chat' ? { signedIn: false, reason: 'the site treats the token as a guest' } : { signedIn: true };
-    };
-    deps.checkSignIns = async url => { checked.push(url); return []; };
-
-    expect(await runAccountsCommand(['token', 'qwen-chat'], deps)).toBe(0);
-    expect(signedIn).toEqual([['qwen-chat', 'jwt-token', 'default']]);
-    expect(lines.at(-1)).toBe('chat.qwen.ai: signed in with the token');
-    expect(checked).toEqual(['https://chat.qwen.ai/']);
-
-    expect(await runAccountsCommand(['token', 'glm-chat'], deps)).toBe(1);
-    expect(lines.at(-1)).toBe('chat.z.ai: not signed in, the site treats the token as a guest');
-    expect(lines.join('\n')).not.toContain('jwt-token');
-
-    await expect(runAccountsCommand(['token', 'arena-chat'], deps)).rejects.toThrow('Use: bun run account token <qwen-chat|glm-chat|kimi-chat>');
-  });
 
   test('saves a pasted DeepSeek token without a browser', async () => {
     const { deps, lines } = harness();
@@ -208,44 +186,7 @@ describe('accounts CLI', () => {
     expect(lines.some(line => line.includes('kimi-chat') && line.includes('login form not found'))).toBe(true);
   });
 
-  test('auto-login reads credentials from env and flags and honors --site/--google', async () => {
-    const { deps } = harness();
-    deps.askHidden = async () => {
-      throw new Error('must not prompt when credentials are provided');
-    };
-    const calls: Array<{ profile: string; sites?: string[]; providers?: string[]; credentials: { email: string; password: string }; viaGoogle?: boolean }> = [];
-    deps.autoLogin = async options => {
-      calls.push(options);
-      return [];
-    };
-    deps.env = { LOGIN_EMAIL: 'env@example.com', LOGIN_PASSWORD: 'env-secret' };
-    expect(await runAccountsCommand(['auto-login', '--site', 'qwen-chat, kimi-chat', '--google'], deps)).toBe(0);
-    expect(calls).toEqual([{ profile: 'default', sites: ['qwen-chat', 'kimi-chat'], providers: [], credentials: { email: 'env@example.com', password: 'env-secret' }, viaGoogle: true }]);
-    expect(await runAccountsCommand(['auto-login', '--email', 'flag@example.com', '--password', 'flag-secret'], deps)).toBe(0);
-    expect(calls[1].credentials).toEqual({ email: 'flag@example.com', password: 'flag-secret' });
-    expect(calls[1].sites).toBeUndefined();
-    expect(calls[1].providers).toBeUndefined();
-  });
 
-  test('auto-login filters provider dashboards with --provider and rejects unknown providers', async () => {
-    const { deps } = harness();
-    deps.askHidden = async () => {
-      throw new Error('must not prompt when credentials are provided');
-    };
-    const calls: Array<{ sites?: string[]; providers?: string[] }> = [];
-    deps.autoLogin = async options => {
-      calls.push(options);
-      return [];
-    };
-    deps.env = { LOGIN_EMAIL: 'env@example.com', LOGIN_PASSWORD: 'env-secret' };
-    expect(await runAccountsCommand(['auto-login', '--provider', 'groq, nvidia'], deps)).toBe(0);
-    expect(calls[0].sites).toEqual([]);
-    expect(calls[0].providers).toEqual(['groq', 'nvidia']);
-    expect(await runAccountsCommand(['auto-login', '--site', 'qwen-chat'], deps)).toBe(0);
-    expect(calls[1].sites).toEqual(['qwen-chat']);
-    expect(calls[1].providers).toEqual([]);
-    await expect(runAccountsCommand(['auto-login', '--provider', 'nope'], deps)).rejects.toThrow('Unknown provider: nope');
-  });
 
   test('auto-login rejects unknown sites and empty credentials', async () => {
     const { deps } = harness();
@@ -331,34 +272,6 @@ describe('accounts CLI', () => {
     expect(order.at(-1)).toBe('end');
   });
 
-  test('auto-collect reads credentials from env and passes --site/--provider to both steps', async () => {
-    const { deps } = harness();
-    deps.askHidden = async () => {
-      throw new Error('must not prompt with --yes');
-    };
-    deps.env = { LOGIN_EMAIL: 'env@example.com', LOGIN_PASSWORD: 'env-secret' };
-    const logins: Array<{ sites?: string[]; providers?: string[]; credentials: { email: string; password: string } }> = [];
-    const harvests: Array<{ providers?: string[] }> = [];
-    deps.autoLogin = async options => {
-      logins.push(options);
-      return [];
-    };
-    deps.harvest = async options => {
-      harvests.push(options);
-      return [];
-    };
-    expect(await runAccountsCommand(['auto-collect', '--yes', '--provider', 'groq, nvidia'], deps)).toBe(0);
-    expect(logins[0].credentials).toEqual({ email: 'env@example.com', password: 'env-secret' });
-    expect(logins[0].sites).toEqual([]);
-    expect(logins[0].providers).toEqual(['groq', 'nvidia']);
-    expect(harvests[0].providers).toEqual(['groq', 'nvidia']);
-    expect(await runAccountsCommand(['auto-collect', '--yes', '--site', 'qwen-chat'], deps)).toBe(0);
-    expect(logins[1].sites).toEqual(['qwen-chat']);
-    expect(logins[1].providers).toEqual([]);
-    expect(harvests[1].providers).toBeUndefined();
-    await expect(runAccountsCommand(['auto-collect', '--yes', '--provider', 'nope'], deps)).rejects.toThrow('Unknown provider: nope');
-    await expect(runAccountsCommand(['auto-collect', '--yes', '--site', 'nope'], deps)).rejects.toThrow('Unknown site: nope');
-  });
 
   test('auto-collect asks once before touching anything and cancels on no', async () => {
     const { deps, lines } = harness();

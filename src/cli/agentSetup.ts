@@ -52,9 +52,6 @@ const FALLBACK_MODELS = [
     'deepseek-reasoner',
     'deepseek-expert',
     'deepseek-search',
-    'glm-chat',
-    'kimi-chat',
-    'qwen-chat',
     'deepseek-ai/deepseek-v4.1-flash',
     'moonshotai/kimi-k3',
     'z-ai/glm-5.3',
@@ -154,11 +151,9 @@ export async function loadAvailableModels(baseUrl: string, apiKey?: string): Pro
 }
 
 const ALIAS_MODELS = new Set(['vision', 'agent']);
-const LISTED_WEB_CHATS = ['qwen-chat/', 'glm-chat/', 'kimi-chat/'];
 
 export function agentModelIds(modelIds: string[]) {
-    const listed = modelIds.filter(id => !ALIAS_MODELS.has(id)
-        && (!id.includes('/') || LISTED_WEB_CHATS.some(prefix => id.startsWith(prefix))));
+    const listed = modelIds.filter(id => !ALIAS_MODELS.has(id) && !id.includes('/'));
     return listed.length ? listed : modelIds;
 }
 

@@ -18,8 +18,8 @@ import {
 
 describe('agent integration setup', () => {
     test('lists auto and the web chats for agents unless --all-models is passed', async () => {
-        const served = ['auto', 'vision', 'agent', 'deepseek-default', 'qwen-chat', 'qwen-chat/qwen3.7-plus', 'glm-chat/glm-5', 'nvidia/llama-4', 'openrouter/qwen3-coder'];
-        expect(agentModelIds(served)).toEqual(['auto', 'deepseek-default', 'qwen-chat', 'qwen-chat/qwen3.7-plus', 'glm-chat/glm-5']);
+        const served = ['auto', 'vision', 'agent', 'deepseek-default', 'deepseek-reasoner', 'nvidia/llama-4', 'openrouter/qwen3-coder'];
+        expect(agentModelIds(served)).toEqual(['auto', 'deepseek-default', 'deepseek-reasoner']);
         expect(agentModelIds(['nvidia/llama-4'])).toEqual(['nvidia/llama-4']);
         expect(parseAgentSetupArgs([]).allModels).toBeFalse();
 
@@ -219,22 +219,20 @@ describe('agent integration setup', () => {
                 data: [
                     { id: 'auto', architecture: { input_modalities: ['text', 'image'] } },
                     { id: 'deepseek-default', architecture: { input_modalities: ['text', 'image'] } },
-                    { id: 'qwen-chat/qwen3.7-plus', architecture: { input_modalities: ['text', 'image'] } },
-                    { id: 'glm-chat/glm-5.3', architecture: { input_modalities: ['text'] } },
+                    { id: 'deepseek-reasoner', architecture: { input_modalities: ['text'] } },
                 ],
             }),
         });
         const home = await mkdtemp(join(tmpdir(), 'freeqwenapi-agents-'));
         try {
             const { ids, images } = await loadAvailableModels(`http://127.0.0.1:${server.port}/v1`);
-            expect(ids).toEqual(['auto', 'deepseek-default', 'qwen-chat/qwen3.7-plus', 'glm-chat/glm-5.3']);
+            expect(ids).toEqual(['auto', 'deepseek-default', 'deepseek-reasoner']);
             await installAgentIntegrations(parseAgentSetupArgs(['--agent', 'pi', '--home', home]), ids, images);
             const models = JSON.parse(await readFile(integrationPaths(home).pi, 'utf8')).providers.freeai.models;
             expect(Object.fromEntries(models.map((model: { id: string; input: string[] }) => [model.id, model.input]))).toEqual({
                 auto: ['text', 'image'],
                 'deepseek-default': ['text', 'image'],
-                'qwen-chat/qwen3.7-plus': ['text', 'image'],
-                'glm-chat/glm-5.3': ['text'],
+                'deepseek-reasoner': ['text'],
             });
         } finally {
             server.stop(true);
@@ -256,8 +254,8 @@ describe('agent integration setup', () => {
         expect(models[0]).toBe('auto');
         expect(models).not.toContain('agent');
         expect(models).not.toContain('vision');
-        expect(models).toContain('glm-chat');
-        expect(models).toContain('kimi-chat');
+        expect(models).not.toContain('glm-chat');
+        expect(models).not.toContain('kimi-chat');
         expect(models).toContain('deepseek-default');
     });
 

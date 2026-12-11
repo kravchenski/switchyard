@@ -7,7 +7,7 @@ import { BrowserChatSession } from '../src/browser/browser-chat.ts';
 import { profileLockOwner } from '../src/browser/google-profile.ts';
 import { runAccountsCommand, type AccountsCliDeps } from '../src/cli/accounts.ts';
 import { localGatewayUrl, releaseGatewayProfiles } from '../src/cli/gateway-profile.ts';
-import { ZAI_CHAT_SITE } from '../src/providers/glm/web.ts';
+import { ZAI_CHAT_SITE } from './support/chat-sites.ts';
 
 describe('gateway profile release', () => {
   test('releases the profile in the gateway and gives it back afterwards', async () => {
