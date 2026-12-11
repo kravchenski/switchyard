@@ -45,10 +45,6 @@ pub fn fonts() -> Vec<Cow<'static, [u8]>> {
     ]
 }
 
-pub fn logo_path(provider: &str) -> Option<&'static str> {
-    LOGOS.iter().map(|(path, _)| *path).find(|path| *path == format!("logos/{provider}.svg"))
-}
-
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         if let Some((_, bytes)) = LOGOS.iter().find(|(logo, _)| *logo == path) {
@@ -85,11 +81,11 @@ mod tests {
     #[test]
     fn serves_a_logo_for_every_provider() {
         for provider in ["qwen", "deepseek", "nvidia", "google", "openrouter", "groq", "gemini", "cerebras", "mistral", "sambanova", "github-models", "huggingface", "bigmodel", "cohere", "aion", "zai", "ollama-cloud", "opencode-zen", "kilo", "cloudflare"] {
-            let path = logo_path(provider).unwrap();
-            let bytes = AppAssets.load(path).unwrap().unwrap();
+            let path = format!("logos/{provider}.svg");
+            let bytes = AppAssets.load(&path).unwrap().unwrap();
             assert!(std::str::from_utf8(&bytes).unwrap().contains("width=\"64\""), "{path}");
         }
-        assert_eq!(logo_path("unknown"), None);
+        assert!(AppAssets.load("logos/unknown.svg").is_err());
         assert_eq!(fonts().len(), 4);
     }
 }

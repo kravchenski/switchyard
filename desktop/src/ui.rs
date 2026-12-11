@@ -4,7 +4,7 @@ use gpui_kit::*;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::assets::{logo_path, MONO_FAMILY, PIXEL_FAMILY};
+use crate::assets::{MONO_FAMILY, PIXEL_FAMILY};
 use crate::overview::Activity;
 
 pub const CANVAS: usize = 0;
@@ -69,14 +69,6 @@ pub fn activity_color(activity: Activity) -> usize {
 
 pub fn pixel(text: impl Into<SharedString>) -> Div {
     div().font_family(PIXEL_FAMILY).font_weight(FontWeight::BOLD).text_size(px(PIXEL)).line_height(px(20.)).child(text.into())
-}
-
-pub fn provider_mark(id: &str, size: f32) -> Div {
-    let frame = div().size(px(size)).flex_none().flex().items_center().justify_center().border_1().border_color(col(BORDER)).text_color(col(TEXT));
-    match logo_path(id) {
-        Some(path) => frame.child(svg().path(path).size(px((size * 0.55).round())).text_color(col(TEXT))),
-        None => frame.child(pixel(id.chars().next().map(|letter| letter.to_ascii_uppercase().to_string()).unwrap_or_default())),
-    }
 }
 
 pub fn status_badge(activity: Activity) -> Div {

@@ -152,11 +152,21 @@ pub fn monogram(name: &str) -> [u32; 24] {
     bitmap
 }
 
+pub fn half(rows: &[u32; 24]) -> [u32; 12] {
+    std::array::from_fn(|y| {
+        (0..12).filter(|x| (0..2).any(|dy| (0..2).any(|dx| rows[y * 2 + dy] & (1 << (23 - (x * 2 + dx))) != 0))).fold(0, |row, x| row | 1 << (11 - x))
+    })
+}
+
 pub fn bitmap_dots(rows: &[u32; 24], cell: f32, color: Rgba) -> Vec<Dot> {
+    grid_dots(rows, 24, cell, color)
+}
+
+pub fn grid_dots(rows: &[u32], width: usize, cell: f32, color: Rgba) -> Vec<Dot> {
     let mut dots = Vec::new();
     for (y, row) in rows.iter().enumerate() {
-        for x in 0..24 {
-            if row & (1 << (23 - x)) != 0 {
+        for x in 0..width {
+            if row & (1 << (width - 1 - x)) != 0 {
                 dots.push(Dot { x: x as f32 * cell, y: y as f32 * cell, size: cell, color, round: false });
             }
         }
@@ -209,7 +219,7 @@ pub fn ease(progress: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{bars, check_icon, copy_icon, dot_text, fit_pitch, monogram, power_icon, scale_to_rows, text_columns};
+    use super::{bars, check_icon, copy_icon, dot_text, fit_pitch, half, monogram, power_icon, scale_to_rows, text_columns};
     use gpui_kit::rgb;
 
     #[test]
@@ -266,6 +276,16 @@ mod tests {
         let check = check_icon();
         assert!(check.iter().map(|row| row.count_ones()).sum::<u32>() > 25);
         assert_eq!(check[0], 0);
+    }
+
+    #[test]
+    fn halves_a_bitmap_without_losing_thin_strokes() {
+        let mut rows = [0u32; 24];
+        rows[5] = 1 << (23 - 9);
+        let small = half(&rows);
+        assert_eq!(small[2], 1 << (11 - 4));
+        assert_eq!(small.iter().map(|row| row.count_ones()).sum::<u32>(), 1);
+        assert_eq!(half(&[0xffffff; 24]), [0xfff; 12]);
     }
 
     #[test]

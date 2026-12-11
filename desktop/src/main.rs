@@ -539,7 +539,7 @@ impl Shell {
                         .flex()
                         .flex_col()
                         .gap_0p5()
-                        .child(div().flex().items_center().gap_2().child(provider_mark(&attempt.provider, 18.)).child(attempt.model.clone()))
+                        .child(div().flex().items_center().gap_2().child(self.mark(&attempt.provider, 18.)).child(attempt.model.clone()))
                         .children(attempt.error.clone().map(|error| div().text_size(px(13.)).text_color(col(PRIMARY)).child(error.chars().take(300).collect::<String>()))),
                 )
                 .child(data(attempt.latency_ms.map(|ms| duration_label(ms as i64)).unwrap_or_default()).flex_none())
@@ -830,7 +830,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(provider_mark(&row.id, 26.))
+                .child(self.mark(&row.id, 26.))
                 .child(
                     div()
                         .flex_1()
@@ -1143,7 +1143,7 @@ impl Shell {
                 .items_center()
                 .gap_3()
                 .child(pixel((index + 1).to_string()).w(px(18.)).text_color(col(MUTED)))
-                .child(provider_mark(id, 26.))
+                .child(self.mark(id, 26.))
                 .child(
                     div()
                         .id(SharedString::from(format!("chat-models-{id}")))
@@ -1406,7 +1406,7 @@ impl Shell {
             let active = filter == id;
             let key = id.clone().unwrap_or_else(|| "all".into());
             chip(SharedString::from(format!("filter-{key}")), active)
-                .children(id.as_deref().map(|provider| provider_mark(provider, 16.)))
+                .children(id.as_deref().map(|provider| self.mark(provider, 16.)))
                 .child(label.to_uppercase())
                 .child(data(count.to_string()).text_size(px(11.)).text_color(col(FAINT)))
                 .on_click(cx.listener(move |shell, _, _, cx| {
@@ -1438,7 +1438,7 @@ impl Shell {
                 }))
                 .child(cell(if compact { 90. } else { 110. }).child(data(relative_time(request.created_at, now))))
                 .when(!compact, |this| {
-                    this.child(cell(150.).flex().items_center().gap_2().child(provider_mark(&request.provider, 20.)).child(self.name_of(&request.provider).to_string()))
+                    this.child(cell(150.).flex().items_center().gap_2().child(self.mark(&request.provider, 20.)).child(self.name_of(&request.provider).to_string()))
                 })
                 .child(
                     cell(0.)
@@ -1449,7 +1449,7 @@ impl Shell {
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .when(compact, |this| this.child(provider_mark(&request.provider, 18.)))
+                                .when(compact, |this| this.child(self.mark(&request.provider, 18.)))
                                 .child(request.model.clone()),
                         )
                         .children(request.error.clone().map(|error| div().text_size(px(13.)).text_color(col(PRIMARY)).child(error.chars().take(120).collect::<String>()))),
