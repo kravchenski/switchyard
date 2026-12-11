@@ -1,8 +1,10 @@
-use serde::Deserialize;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
 
 use crate::status::ProviderStatus;
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct ProviderOverview {
     pub id: String,
     pub kind: String,
@@ -21,6 +23,18 @@ pub struct ProviderOverview {
 
 fn enabled() -> bool {
     true
+}
+
+const CACHE_FILE: &str = "providers.json";
+
+pub fn load_cached(root: &Path) -> Vec<ProviderOverview> {
+    std::fs::read_to_string(root.join(CACHE_FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+pub fn save_cached(root: &Path, rows: &[ProviderOverview]) {
+    if let Ok(text) = serde_json::to_string(rows) {
+        let _ = std::fs::write(root.join(CACHE_FILE), text);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,6 +125,19 @@ mod tests {
 
     fn row(id: &str, kind: &str, state: &str) -> ProviderOverview {
         ProviderOverview { id: id.into(), kind: kind.into(), state: state.into(), detail: "d".into(), auto: true, url: None, account_label: None, label: None, custom: false }
+    }
+
+    #[test]
+    fn remembers_the_last_provider_list_for_the_next_launch() {
+        let dir = std::env::temp_dir().join(format!("switchyard-overview-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(load_cached(&dir).is_empty());
+        let rows = vec![row("deepseek", "account", "ready"), row("nvidia", "api-key", "ready")];
+        save_cached(&dir, &rows);
+        assert_eq!(load_cached(&dir), rows);
+        std::fs::write(dir.join(CACHE_FILE), "not json").unwrap();
+        assert!(load_cached(&dir).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn live(available: bool, reason: Option<&str>) -> ProviderStatus {

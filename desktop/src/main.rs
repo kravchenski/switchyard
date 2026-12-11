@@ -207,7 +207,7 @@ impl Shell {
             page,
             status: None,
             status_error: None,
-            overview: Vec::new(),
+            overview: overview::load_cached(&config_root),
             accounts,
             saved: Vec::new(),
             api_key: cx.new(|cx| InputState::new(window, cx).placeholder("Paste the API key").masked(true)),
@@ -338,6 +338,7 @@ impl Shell {
                     shell.message = None;
                 }
                 if let Ok(rows) = overview {
+                    overview::save_cached(&shell.gateway.config.root, &rows);
                     shell.overview = rows;
                 }
                 if let Ok(saved) = saved {
