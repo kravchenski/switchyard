@@ -190,6 +190,8 @@ A native app (Rust + [GPUI](https://www.gpui.rs)). It starts the gateway for you
 - **Requests:** success rate, first-answer time, and for every request its route: skipped models and why, each attempt with its error and time, who answered.
 - **Settings:** theme, the web chat order and model, coding agent options, and one click to connect pi, Claude Code, OpenCode or Codex.
 
+Closing the window keeps Switchyard and its gateway running in the system tray: click the icon or **Open Switchyard** to bring it back, and **Quit Switchyard** (also in Settings, or Ctrl+Q / Cmd+Q) to stop both. Without a tray, closing the window minimizes it.
+
 <table>
 <tr>
 <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/app-yard-dark.png"><img src="docs/images/app-yard-light.png" alt="The yard in the light theme: routes from agents to DeepSeek, NVIDIA, OpenRouter, Groq, OVHcloud, Z.AI, Ollama Cloud and Kilo, with requests per minute and median latency"></picture></td>
