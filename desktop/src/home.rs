@@ -67,11 +67,15 @@ pub fn age_label(created_at: i64, now: i64) -> String {
     }
 }
 
-pub fn track_rows(count: usize) -> Vec<usize> {
+pub fn yard_rows(tracks: usize) -> usize {
+    YARD_ROWS.max(2 * tracks + 3)
+}
+
+pub fn track_rows(count: usize, rows: usize) -> Vec<usize> {
     match count {
         0 => Vec::new(),
-        1 => vec![YARD_ROWS / 2],
-        _ => (0..count).map(|index| 2 + (index * (YARD_ROWS - 5) + (count - 1) / 2) / (count - 1)).collect(),
+        1 => vec![rows / 2],
+        _ => (0..count).map(|index| 2 + (index * (rows - 5) + (count - 1) / 2) / (count - 1)).collect(),
     }
 }
 
@@ -303,7 +307,7 @@ impl Shell {
     }
 
     fn connected(&self) -> Vec<(&ProviderOverview, Activity)> {
-        self.overview.iter().map(|row| (row, activity(row, self.live(&row.id)))).filter(|(_, state)| *state != Activity::NotConnected).take(8).collect()
+        self.overview.iter().map(|row| (row, activity(row, self.live(&row.id)))).filter(|(_, state)| *state != Activity::NotConnected).collect()
     }
 
     fn last_latency(&self, provider: &str) -> Option<i64> {
@@ -330,20 +334,21 @@ impl Shell {
 
     fn render_yard(&self, width: f32) -> Div {
         let inner = width - 48.;
-        let height = YARD_ROWS as f32 * PITCH;
         let connected = self.connected();
+        let yard_rows = yard_rows(connected.len());
+        let height = yard_rows as f32 * PITCH;
         let base = tile().w(px(width)).flex_none().h(px(height + 48.));
         if connected.is_empty() {
             return base.flex().flex_col().justify_center().items_center().gap_2().child(section_title("No tracks yet")).child(muted("Connect a provider and its track appears here."));
         }
         let columns = (inner / PITCH).floor() as usize;
         let end = columns.saturating_sub(LABEL_COLUMNS).max(20);
-        let trunk = YARD_ROWS / 2;
+        let trunk = yard_rows / 2;
         let switch = (end as f32 * 0.42).round() as usize;
         let entry = walk((8, trunk), &[(1, 0, switch - 8)]);
         let tracks: Vec<Track> = connected
             .iter()
-            .zip(track_rows(connected.len()))
+            .zip(track_rows(connected.len(), yard_rows))
             .map(|(&(row, state), y)| {
                 let rise = y.abs_diff(trunk);
                 let dy = if y > trunk { 1 } else { -1 };
@@ -361,7 +366,7 @@ impl Shell {
             .collect();
         let mut dots = Vec::new();
         let grid = col(HOVER);
-        for row in 0..YARD_ROWS {
+        for row in 0..yard_rows {
             for column in 0..columns {
                 dots.push(Dot { x: column as f32 * PITCH + 4.5, y: row as f32 * PITCH + 4.5, size: 3., color: grid, round: true });
             }
@@ -442,7 +447,7 @@ impl Shell {
         let buckets = minute_buckets(self.requests(), now, 30);
         let total: i64 = buckets.iter().sum();
         let chart_pitch = inner / 30.;
-        let rows = ((YARD_ROWS as f32 * PITCH - digits.height - 24.) / chart_pitch).floor().max(4.) as usize;
+        let rows = ((yard_rows(self.connected().len()) as f32 * PITCH - digits.height - 24.) / chart_pitch).floor().max(4.) as usize;
         let levels = if online { scale_to_rows(&buckets, rows) } else { vec![0; 30] };
         let peak = levels.iter().enumerate().max_by_key(|(index, level)| (**level, *index)).filter(|(_, level)| **level > 0).map(|(index, _)| index);
         let chart = bars(&levels, rows, chart_pitch, 0.72, |lit, column| if !lit { rgb(RED_OFF) } else if Some(column) == peak { rgb(PAPER) } else { rgb(INK) });
@@ -786,7 +791,7 @@ fn key(id: impl Into<ElementId>, look: Look, logo: AnyElement, corner: AnyElemen
 
 #[cfg(test)]
 mod tests {
-    use super::{age_label, key_width, median_seconds, minute_buckets, requests_per_minute, seconds_text, track_rows};
+    use super::{age_label, key_width, median_seconds, minute_buckets, requests_per_minute, seconds_text, track_rows, yard_rows};
     use crate::status::RequestLog;
 
     fn request(created_at: i64, status: &str, latency_ms: Option<i64>) -> RequestLog {
@@ -837,12 +842,24 @@ mod tests {
 
     #[test]
     fn spreads_tracks_over_the_yard() {
-        assert_eq!(track_rows(0), Vec::<usize>::new());
-        assert_eq!(track_rows(1), vec![13]);
-        let rows = track_rows(8);
+        assert_eq!(track_rows(0, 26), Vec::<usize>::new());
+        assert_eq!(track_rows(1, 26), vec![13]);
+        let rows = track_rows(8, yard_rows(8));
         assert_eq!(rows.len(), 8);
         assert_eq!(rows[0], 2);
         assert_eq!(*rows.last().unwrap(), 23);
         assert!(rows.windows(2).all(|pair| pair[1] > pair[0]));
+    }
+
+    #[test]
+    fn grows_the_yard_so_every_track_keeps_room_for_its_label() {
+        assert_eq!(yard_rows(8), 26);
+        for count in [9, 12, 20, 30] {
+            let height = yard_rows(count);
+            let rows = track_rows(count, height);
+            assert_eq!(rows.len(), count);
+            assert!(rows.windows(2).all(|pair| pair[1] >= pair[0] + 2));
+            assert!(*rows.last().unwrap() <= height - 3);
+        }
     }
 }
