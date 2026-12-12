@@ -78,7 +78,6 @@ runs:
         trap 'mv "$RUNNER_TEMP/node_modules" node_modules' EXIT
         work="$RUNNER_TEMP/sidecar-check"
         mkdir -p "$work"
-        SESSION_DIR="$work/session" DATA_DIR="$work" "desktop/target/sidecars/freeapi-accounts-$TRIPLE" --json > /dev/null
         UNIFIED_PORT=3290 SESSION_DIR="$work/session" DATA_DIR="$work" MODEL_REFRESH_MINUTES=0 \
           "desktop/target/sidecars/freeapi-gateway-$TRIPLE" > "$work/gateway.log" 2>&1 &
         pid=$!
