@@ -88,4 +88,16 @@ describe('DeepSeek web API', () => {
     expect((await app.fetch(new Request('http://localhost/health'))).status).toBe(503);
     expect((await app.fetch(chat(ask, { authorization: 'Bearer secret' }))).status).toBe(200);
   });
+
+  test('refuses a remote peer that claims to be localhost when no key is set', async () => {
+    const remote = { requestIP: () => ({ address: '203.0.113.7', family: 'IPv4', port: 5000 }) };
+    const loopback = { requestIP: () => ({ address: '127.0.0.1', family: 'IPv4', port: 5000 }) };
+    const app = createDeepSeekApp({ complete: answer('pong'), ready: () => true });
+    expect((await app.fetch(chat(ask, { host: 'localhost' }), remote)).status).toBe(403);
+    expect((await app.fetch(chat(ask, { host: 'localhost' }), loopback)).status).toBe(200);
+    const trusting = createDeepSeekApp({ complete: answer('pong'), ready: () => true, trustedPeers: '203.0.113.0/24' });
+    expect((await trusting.fetch(chat(ask, { host: 'localhost' }), remote)).status).toBe(200);
+    const keyed = createDeepSeekApp({ apiKey: 'secret', complete: answer('pong'), ready: () => true });
+    expect((await keyed.fetch(chat(ask, { host: 'localhost', authorization: 'Bearer secret' }), remote)).status).toBe(200);
+  });
 });

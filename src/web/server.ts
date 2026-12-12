@@ -1,26 +1,20 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { serve } from 'bun';
 import { streamSSE } from 'hono/streaming';
 
-import { isLocalRequest } from '../gateway/security.ts';
-
-export const app = new Hono();
+import { bearerToken, isLocalPeer, isLocalRequest, parsePeers, tokenMatches } from '../gateway/security.ts';
 
 const port = Number(process.env.UI_PORT || 3000);
 const host = process.env.HOST || '127.0.0.1';
-const API_ENDPOINT = process.env.AGENT_API_URL || 'http://localhost:3260/api';
-const GATEWAY_API_KEY = process.env.GATEWAY_API_KEY;
 
-function gatewayHeaders(): Record<string, string> {
-  return GATEWAY_API_KEY ? { 'Content-Type': 'application/json', Authorization: `Bearer ${GATEWAY_API_KEY}` } : { 'Content-Type': 'application/json' };
+export interface WebUIOptions {
+  apiKey?: string;
+  endpoint?: string;
+  trustedPeers?: string;
+  fetch?: typeof fetch;
 }
 
-app.use('/api/*', async (c, next) => {
-  if (isLocalRequest(c.req.raw)) return next();
-  return c.json({ error: 'The web UI only answers pages opened from localhost' }, 403);
-});
-
-app.get('/', (c) => {
+function renderPage(c: Context) {
   return c.html(`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -305,68 +299,100 @@ app.get('/', (c) => {
   </script>
 </body>
 </html>`);
-});
+}
 
-app.post('/api/chat', async (c) => {
-  const { message, model = 'deepseek-default', stream = false } = await c.req.json();
+export function createWebApp(options: WebUIOptions = {}) {
+  const app = new Hono();
+  const endpoint = options.endpoint ?? 'http://localhost:3260/api';
+  const send = options.fetch ?? fetch;
+  const trustedPeers = parsePeers(options.trustedPeers);
 
-  if (stream) {
-    return streamSSE(c, async (s) => {
-      try {
-        const ep = API_ENDPOINT.replace(/\/?api\/?$/, '');
-        const res = await fetch(`${ep}/v1/chat/completions`, {
-          method: 'POST',
-          headers: gatewayHeaders(),
-          body: JSON.stringify({ model, messages: [{ role: 'user', content: message }], stream: true })
-        });
+  function authorizationFor(c: Context) {
+    if (isLocalPeer(c.env, c.req.raw, trustedPeers) && isLocalRequest(c.req.raw)) return options.apiKey ? `Bearer ${options.apiKey}` : '';
+    const presented = bearerToken(c.req.header('authorization'));
+    return options.apiKey && tokenMatches(presented, options.apiKey) ? `Bearer ${presented}` : undefined;
+  }
 
-        const reader = res.body?.getReader();
-        if (!reader) { await s.writeSSE({ data: JSON.stringify({ choices: [{ delta: { content: 'Error: No response body' } }] }) }); return; }
+  function gatewayHeaders(authorization: string | undefined): Record<string, string> {
+    return authorization ? { 'Content-Type': 'application/json', Authorization: authorization } : { 'Content-Type': 'application/json' };
+  }
 
-        const decoder = new TextDecoder();
-        let buffer = '';
+  app.use('/api/*', async (c, next) => {
+    if (authorizationFor(c) !== undefined) return next();
+    return c.json({ error: 'The web UI only answers pages opened from localhost' }, 403);
+  });
 
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\\n');
-          buffer = lines.pop() || '';
-          for (const line of lines) {
-            if (line.startsWith('data: ')) {
-              const data = line.slice(6).trim();
-              if (data === '[DONE]') { await s.writeSSE({ data: '[DONE]' }); return; }
-              await s.writeSSE({ data });
+  app.get('/', renderPage);
+
+  app.post('/api/chat', async (c) => {
+    const { message, model = 'deepseek-default', stream = false } = await c.req.json();
+
+    if (stream) {
+      return streamSSE(c, async (s) => {
+        try {
+          const ep = endpoint.replace(/\/?api\/?$/, '');
+          const res = await send(`${ep}/v1/chat/completions`, {
+            method: 'POST',
+            headers: gatewayHeaders(authorizationFor(c)),
+            body: JSON.stringify({ model, messages: [{ role: 'user', content: message }], stream: true })
+          });
+
+          const reader = res.body?.getReader();
+          if (!reader) { await s.writeSSE({ data: JSON.stringify({ choices: [{ delta: { content: 'Error: No response body' } }] }) }); return; }
+
+          const decoder = new TextDecoder();
+          let buffer = '';
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\\n');
+            buffer = lines.pop() || '';
+            for (const line of lines) {
+              if (line.startsWith('data: ')) {
+                const data = line.slice(6).trim();
+                if (data === '[DONE]') { await s.writeSSE({ data: '[DONE]' }); return; }
+                await s.writeSSE({ data });
+              }
             }
           }
+          await s.writeSSE({ data: '[DONE]' });
+        } catch (error) {
+          await s.writeSSE({ data: JSON.stringify({ error: error instanceof Error ? error.message : String(error) }) });
         }
-        await s.writeSSE({ data: '[DONE]' });
-      } catch (error) {
-        await s.writeSSE({ data: JSON.stringify({ error: error instanceof Error ? error.message : String(error) }) });
-      }
-    });
-  }
+      });
+    }
 
-  try {
-    const ep = API_ENDPOINT.replace(/\/?api\/?$/, '');
-    const res = await fetch(`${ep}/v1/chat/completions`, {
-      method: 'POST',
-      headers: gatewayHeaders(),
-      body: JSON.stringify({ model, messages: [{ role: 'user', content: message }], stream: false })
-    });
-    return c.json(await res.json());
-  } catch (error) {
-    return c.json({ error: error instanceof Error ? error.message : String(error) }, 500);
-  }
-});
+    try {
+      const ep = endpoint.replace(/\/?api\/?$/, '');
+      const res = await send(`${ep}/v1/chat/completions`, {
+        method: 'POST',
+        headers: gatewayHeaders(authorizationFor(c)),
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: message }], stream: false })
+      });
+      return c.json(await res.json());
+    } catch (error) {
+      return c.json({ error: error instanceof Error ? error.message : String(error) }, 500);
+    }
+  });
 
-app.get('/api/health', async (c) => {
-  try {
-    const r = await fetch(`${API_ENDPOINT.replace(/\/api\/?$/, '')}/health`);
-    return c.json(await r.json());
-  } catch (e) {
-    return c.json({ status: 'error', message: e instanceof Error ? e.message : String(e) }, 500);
-  }
+  app.get('/api/health', async (c) => {
+    try {
+      const r = await send(`${endpoint.replace(/\/api\/?$/, '')}/health`);
+      return c.json(await r.json());
+    } catch (e) {
+      return c.json({ status: 'error', message: e instanceof Error ? e.message : String(e) }, 500);
+    }
+  });
+
+  return app;
+}
+
+export const app = createWebApp({
+  apiKey: process.env.GATEWAY_API_KEY || undefined,
+  endpoint: process.env.AGENT_API_URL,
+  trustedPeers: process.env.TRUSTED_PEERS,
 });
 
 export async function startWebUI() {
