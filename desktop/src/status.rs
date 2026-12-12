@@ -3,6 +3,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
+use crate::gateway::Link;
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayStatus {
@@ -103,16 +105,13 @@ pub struct ChosenRoute {
     pub provider: String,
 }
 
-pub fn fetch_decision(base_url: &str, api_key: Option<&str>, id: i64) -> Result<Decision, String> {
+pub fn fetch_decision(link: &Link, id: i64) -> Result<Decision, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(3)))
         .http_status_as_error(false)
         .build()
         .into();
-    let mut request = agent.get(format!("{base_url}/v1/gateway/decisions/{id}"));
-    if let Some(key) = api_key {
-        request = request.header("authorization", format!("Bearer {key}"));
-    }
+    let request = link.authorize(agent.get(format!("{}/v1/gateway/decisions/{id}", link.base_url)))?;
     let mut response = request.call().map_err(|error| error.to_string())?;
     if response.status() == 404 {
         return Err("Routing details aren't available for this request.".into());
@@ -123,15 +122,12 @@ pub fn fetch_decision(base_url: &str, api_key: Option<&str>, id: i64) -> Result<
     response.body_mut().read_json::<Decision>().map_err(|error| error.to_string())
 }
 
-pub fn fetch_status(base_url: &str, api_key: Option<&str>) -> Result<GatewayStatus, String> {
+pub fn fetch_status(link: &Link) -> Result<GatewayStatus, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(3)))
         .build()
         .into();
-    let mut request = agent.get(format!("{base_url}/v1/gateway/status"));
-    if let Some(key) = api_key {
-        request = request.header("authorization", format!("Bearer {key}"));
-    }
+    let request = link.authorize(agent.get(format!("{}/v1/gateway/status", link.base_url)))?;
     request
         .call()
         .map_err(|error| error.to_string())?
@@ -151,15 +147,12 @@ pub fn setting_from(name: &str, env_value: Option<String>, dotenv: &str) -> Opti
     })
 }
 
-pub fn refresh_models(base_url: &str, api_key: Option<&str>) -> Result<usize, String> {
+pub fn refresh_models(link: &Link) -> Result<usize, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(60)))
         .build()
         .into();
-    let mut request = agent.post(format!("{base_url}/v1/gateway/refresh"));
-    if let Some(key) = api_key {
-        request = request.header("authorization", format!("Bearer {key}"));
-    }
+    let request = link.authorize(agent.post(format!("{}/v1/gateway/refresh", link.base_url)))?;
     #[derive(Deserialize)]
     struct Refreshed {
         models: usize,
@@ -214,16 +207,13 @@ pub fn summarize_model_check(body: &str) -> Result<String, String> {
     Ok(summary)
 }
 
-pub fn check_models(base_url: &str, api_key: Option<&str>, provider: &str) -> Result<String, String> {
+pub fn check_models(link: &Link, provider: &str) -> Result<String, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(900)))
         .http_status_as_error(false)
         .build()
         .into();
-    let mut request = agent.post(format!("{base_url}/v1/gateway/providers/{provider}/check"));
-    if let Some(key) = api_key {
-        request = request.header("authorization", format!("Bearer {key}"));
-    }
+    let request = link.authorize(agent.post(format!("{}/v1/gateway/providers/{provider}/check", link.base_url)))?;
     let body = request
         .send_empty()
         .map_err(|error| error.to_string())?

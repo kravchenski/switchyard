@@ -67,9 +67,20 @@ fn without_slash_before_drive(path: &str) -> &str {
     }
 }
 
+fn local_file_url_path(line: &str) -> Option<&str> {
+    let Some(rest) = line.strip_prefix("file://") else { return Some(line) };
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    (host.is_empty() || host.eq_ignore_ascii_case("localhost")).then(|| without_slash_before_drive(path))
+}
+
+fn network_path(path: &str) -> bool {
+    let mut chars = path.chars();
+    matches!((chars.next(), chars.next()), (Some('/' | '\\'), Some('/' | '\\')))
+}
+
 pub fn picture_path(text: &str) -> Option<PathBuf> {
     let line = text.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with('#'))?;
-    let raw = line.strip_prefix("file://").map(|rest| rest.strip_prefix("localhost").unwrap_or(rest)).map(without_slash_before_drive).unwrap_or(line);
+    let raw = local_file_url_path(line)?;
     let bytes = raw.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
@@ -86,7 +97,11 @@ pub fn picture_path(text: &str) -> Option<PathBuf> {
             }
         }
     }
-    let path = PathBuf::from(String::from_utf8(decoded).ok()?);
+    let text = String::from_utf8(decoded).ok()?;
+    if network_path(&text) {
+        return None;
+    }
+    let path = PathBuf::from(text);
     path.is_absolute().then_some(path)
 }
 
@@ -232,6 +247,29 @@ mod tests {
         assert_eq!(picture_path("relative/c.png"), None);
         assert_eq!(picture_path("https://example.com/d.png"), None);
         assert_eq!(picture_path(""), None);
+    }
+
+    #[test]
+    fn refuses_network_paths_in_copied_text() {
+        for text in [
+            r"\\host\share\x.png",
+            r"\\?\UNC\host\share\x.png",
+            r"\\?\C:\x.png",
+            r"\\.\pipe\x",
+            r"\/host/share/x.png",
+            "//host/share/x.png",
+            "file://host/share/x.png",
+            "file://host",
+            r"file://host\share\x.png",
+            "file://127.0.0.1/C:/x.png",
+            "file:////host/share/x.png",
+            "file://///host/share/x.png",
+            "file:///%5C%5Chost/share/x.png",
+            "file:///%2F%2Fhost/share/x.png",
+            "%5C%5Chost%5Cshare%5Cx.png",
+        ] {
+            assert_eq!(picture_path(text), None, "{text}");
+        }
     }
 
     #[cfg(unix)]
