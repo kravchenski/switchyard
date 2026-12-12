@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -147,11 +147,14 @@ export function agentModelIds(modelIds: string[]) {
     return listed.length ? listed : modelIds;
 }
 
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+
 export async function installAgentIntegrations(
     options: AgentSetupOptions,
-    available: string[],
+    listed: string[],
     imageModels?: Set<string>
 ): Promise<InstallResult[]> {
+    const available = listed.filter(id => !CONTROL_CHARACTER.test(id));
     const modelIds = options.allModels ? available : agentModelIds(available);
     const results: InstallResult[] = [];
     const paths = integrationPaths(options.home);
@@ -512,7 +515,7 @@ function codexModelCatalog(modelIds: string[]) {
 function codexProfile(options: AgentSetupOptions, model: string) {
     const reasoningEffort = codexReasoningEffort(model);
     return `# FreeQwenApi exposes a native Responses bridge that preserves MCP namespaces.
-model = "${model}"
+model = "${escapeDoubleQuoted(model)}"
 model_provider = "freeai"
 model_catalog_json = "${escapeDoubleQuoted(integrationPaths(options.home).codexModels)}"
 model_context_window = ${CODEX_CONTEXT_WINDOW}
@@ -522,7 +525,7 @@ ${reasoningEffort === 'none' ? '' : `model_reasoning_effort = "${reasoningEffort
 
 [model_providers.freeai]
 name = "FreeAI Responses Bridge"
-base_url = "${options.baseUrl}/v1"
+base_url = "${escapeDoubleQuoted(options.baseUrl)}/v1"
 env_key = "FREEAI_API_KEY"
 wire_api = "responses"
 `;
@@ -616,7 +619,8 @@ Cline extension:
 }
 
 function escapeDoubleQuoted(value: string) {
-    return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+    return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
+        .replace(new RegExp(CONTROL_CHARACTER.source, 'g'), character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 function genericEnvironment(options: AgentSetupOptions) {
@@ -769,15 +773,17 @@ async function writeGeneratedFile(
     if (existing === content) return { agent, path, status: 'unchanged' };
     if (options.dryRun) return { agent, path, status: 'planned' };
 
-    await mkdir(dirname(path), { recursive: true });
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
     if (existing !== null) await createBackup(path);
-    await writeFile(path, content);
+    await writeFile(path, content, { mode: 0o600 });
+    await chmod(path, 0o600);
     return { agent, path, status: 'installed' };
 }
 
 async function createBackup(path: string) {
     try {
         await copyFile(path, `${path}.freeqwenapi.bak`, constants.COPYFILE_EXCL);
+        await chmod(`${path}.freeqwenapi.bak`, 0o600);
     } catch (error) {
         if (!isExistingFile(error)) throw error;
     }

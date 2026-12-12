@@ -3,7 +3,7 @@ import { serve } from 'bun';
 import crypto from 'crypto';
 
 import { ProviderError, toHttpError } from '../../core/providers/errors.ts';
-import { bearerToken, isLocalRequest, tokenMatches } from '../../gateway/security.ts';
+import { bearerToken, isLocalPeer, isLocalRequest, parsePeers, tokenMatches } from '../../gateway/security.ts';
 import { DEEPSEEK_MODELS, deepSeekOpenApi } from './openapi.ts';
 
 import { deepSeekCompletion, isEmptyToolCallResponse, parseDeepSeekEvent } from './client.ts';
@@ -66,8 +66,9 @@ function streamChunk(id: string, created: number, model: string, delta: Record<s
     return `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`;
 }
 
-export function createDeepSeekApp(options: { apiKey?: string; complete?: typeof deepSeekCompletion; ready?: () => boolean } = {}) {
+export function createDeepSeekApp(options: { apiKey?: string; complete?: typeof deepSeekCompletion; ready?: () => boolean; trustedPeers?: string } = {}) {
     const app = new Hono();
+    const trustedPeers = parsePeers(options.trustedPeers ?? process.env.TRUSTED_PEERS);
     const complete = options.complete ?? deepSeekCompletion;
     const ready = options.ready ?? (() => hasValidDeepSeekAccounts() || Boolean(process.env.DEEPSEEK_TOKEN));
     const open = new Set(['/health', '/api/openapi.json', '/api/v1/openapi.json']);
@@ -75,7 +76,7 @@ export function createDeepSeekApp(options: { apiKey?: string; complete?: typeof 
     app.use('*', async (c, next) => {
         if (open.has(c.req.path)) return next();
         if (!options.apiKey) {
-            return isLocalRequest(c.req.raw) ? next() : apiError(c, 403, 'permission_error', 'local_only', 'Set GATEWAY_API_KEY to accept requests from other hosts or web pages');
+            return isLocalPeer(c.env, c.req.raw, trustedPeers) && isLocalRequest(c.req.raw) ? next() : apiError(c, 403, 'permission_error', 'local_only', 'Set GATEWAY_API_KEY to accept requests from other hosts or web pages');
         }
         if (!tokenMatches(bearerToken(c.req.header('authorization')), options.apiKey)) return apiError(c, 401, 'authentication_error', 'invalid_api_key', 'Missing or wrong bearer token');
         return next();

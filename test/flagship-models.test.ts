@@ -99,7 +99,8 @@ describe('flagship models', () => {
   test('a custom provider keeps every model the user added it for', async () => {
     const provider = createApiProvider(
       { id: 'mine', label: 'Mine', baseUrl: 'https://example.test/v1', apiKeyEnv: 'MINE_API_KEY', keyUrl: '', namespace: true, custom: true, modelFilter: model => !model.includes('embed') },
-      { env: { MINE_API_KEY: 'k' }, fetch: modelsFetch(['llama-3.3-70b', 'text-embed-1']) },
+      { fetch: modelsFetch(['llama-3.3-70b', 'text-embed-1']) },
+      { list: provider => provider === 'mine' ? [{ method: 'api-key', token: 'k' }] : [] },
     );
     expect(await provider.listModels()).toEqual(['mine/llama-3.3-70b']);
   });

@@ -168,6 +168,19 @@ describe('unified server routing', () => {
     expect((await responses({ model: 'gpt-unknown' })).status).toBe(400);
   });
 
+  test('forwards x-api-key auth when the request carries a content length', async () => {
+    const body = JSON.stringify({ model: 'fake-model', max_tokens: 100, messages: [{ role: 'user', content: 'hi' }] });
+    replies.push([{ type: 'content', text: 'sized' }]);
+    const response = await server.app.fetch(new Request('http://local/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)), 'anthropic-version': '2023-06-01', 'x-api-key': key, 'x-request-id': 'req-sized' },
+      body,
+    }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-request-id')).toBe('req-sized');
+    expect(((await response.json()) as any).content).toEqual([{ type: 'text', text: 'sized' }]);
+  });
+
   test('serves the Anthropic Messages API with x-api-key auth', async () => {
     const messages = (body: Record<string, unknown>, headers: Record<string, string> = { 'x-api-key': key }) =>
       server.app.fetch(new Request('http://local/v1/messages', {

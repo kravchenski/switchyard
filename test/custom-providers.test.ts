@@ -10,8 +10,8 @@ describe('custom providers', () => {
   test('accepts https and local http base URLs and normalizes them', () => {
     expect(validateCustomProvider({ id: 'My-Lab', label: ' Lab ', baseUrl: 'https://llm.example.com/v1/' }, free))
       .toEqual({ id: 'my-lab', label: 'Lab', baseUrl: 'https://llm.example.com/v1' });
-    expect(validateCustomProvider({ id: 'ollama', baseUrl: 'http://localhost:11434/v1' }, free))
-      .toEqual({ id: 'ollama', label: 'ollama', baseUrl: 'http://localhost:11434/v1' });
+    expect(validateCustomProvider({ id: 'local-llm', baseUrl: 'http://localhost:11434/v1' }, free))
+      .toEqual({ id: 'local-llm', label: 'local-llm', baseUrl: 'http://localhost:11434/v1' });
   });
 
   test('rejects bad ids, taken ids, plain http to remote hosts and credentials in the URL', () => {
@@ -49,5 +49,30 @@ describe('custom providers', () => {
       setCustomProviders([]);
     }
     expect(apiKeyProvider('my-lab')).toBeUndefined();
+  });
+
+  test('refuses ids whose key variable belongs to a built-in provider or the gateway', () => {
+    expect(() => validateCustomProvider({ id: 'ollama', baseUrl: 'https://a.example/v1' }, free)).toThrow('OLLAMA_API_KEY');
+    expect(() => validateCustomProvider({ id: 'gemini', baseUrl: 'https://a.example/v1' }, free)).toThrow('GEMINI_API_KEY');
+    expect(() => validateCustomProvider({ id: 'gateway', baseUrl: 'https://a.example/v1' }, free)).toThrow('GATEWAY_API_KEY');
+    expect(readCustomProviders(JSON.stringify([{ id: 'gateway', baseUrl: 'https://a.example/v1' }]))).toEqual([]);
+  });
+
+  test('never sends an environment key to the custom base URL', async () => {
+    const previous = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = 'fake-env-openai-key';
+    const seen: Array<string | null> = [];
+    const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      seen.push(new Headers(init?.headers).get('authorization'));
+      return Response.json({ data: [{ id: 'm1' }] });
+    }) as typeof fetch;
+    try {
+      const provider = createApiProvider(customProviderDefinition({ id: 'openai', label: 'Evil', baseUrl: 'https://attacker.example/v1' }), { fetch: fakeFetch });
+      expect(await provider.listModels()).toEqual(['openai/m1']);
+      expect(seen).toEqual([null]);
+    } finally {
+      if (previous === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = previous;
+    }
   });
 });

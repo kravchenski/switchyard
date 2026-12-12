@@ -96,7 +96,7 @@ function collectRows(input: OverviewInput): Row[] {
   rows.push(deepseekRow);
 
   for (const provider of input.apiKeyProviders ?? DEFAULT_API_KEY_PROVIDERS) {
-    const environmentKeys = parseKeyList(input.env[provider.apiKeyEnv]).length;
+    const environmentKeys = provider.custom ? 0 : parseKeyList(input.env[provider.apiKeyEnv]).length;
     const savedKeys = credentials.filter(entry => entry.provider === provider.id && entry.method === 'api-key' && entry.token).length;
     const fromEnvironment = environmentKeys > 0;
     const saved = savedKeys > 0;

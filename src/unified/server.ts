@@ -63,6 +63,7 @@ import { askPplxDecider, PPLX_DECIDER } from '../core/decisions/pplx.ts';
 import { createDeepSeekProvider } from '../providers/deepseek/provider.ts';
 import { BrowserHub, type BridgeSocket } from '../browser-bridge/hub.ts';
 import { handleMcpPost } from '../browser-bridge/mcp.ts';
+import { ensureInstanceKey, instanceProof } from '../gateway/instance.ts';
 
 export const app = new Hono();
 const config = loadConfig();
@@ -91,6 +92,7 @@ app.use('*', async (c, next) => {
 
 app.use('*', async (c, next) => {
     if (c.req.path === '/health') return next();
+    if (c.req.path === '/v1/gateway/instance' && !c.req.header('origin') && isLocalPeer(c.env, c.req.raw, []) && isLocalRequest(c.req.raw)) return next();
     if (!apiKey && !(isLocalPeer(c.env, c.req.raw, trustedPeers) && isLocalRequest(c.req.raw, trustedOrigins))) {
         return c.json({ error: { message: 'Set GATEWAY_API_KEY to accept requests from other hosts or web pages', type: 'permission_error' } }, 403);
     }
@@ -713,6 +715,12 @@ app.get(BROWSER_BRIDGE_PATH, async (c, next) => {
 
 app.get('/v1/gateway/browser', c => c.json(browserHub.status()));
 
+app.get('/v1/gateway/instance', (c) => {
+    const proof = instanceProof(ensureInstanceKey(), c.req.query('challenge') ?? '');
+    if (!proof) return c.json({ error: { message: 'challenge must be 64 hex characters', type: 'invalid_request_error' } }, 400);
+    return c.json({ proof });
+});
+
 let secretState: SecretState = 'missing';
 
 async function openAccountsSecret() {
@@ -1197,11 +1205,10 @@ async function handleMessages(c: Context) {
         return c.json(anthropicError(400, 'messages must be a non-empty array'), 400);
     }
     const headers = new Headers({ 'content-type': 'application/json' });
-    const authorization = c.req.header('authorization');
-    if (authorization) headers.set('authorization', authorization);
+    const token = bearerToken(c.req.header('authorization')) ?? c.req.header('x-api-key');
+    if (token) headers.set('authorization', `Bearer ${token}`);
     const requestId = requestIds.get(c.req.raw);
     if (requestId) headers.set('x-request-id', requestId);
-    else if (c.req.header('x-api-key')) headers.set('authorization', `Bearer ${c.req.header('x-api-key')}`);
     const streaming = Boolean(body.stream);
     const includeThinking = body.thinking?.type === 'enabled';
     const requestedModel = typeof body.model === 'string' ? body.model : 'auto';
@@ -1240,6 +1247,7 @@ app.post('/api/v1/responses', handleResponses);
 
 export async function startUnifiedServer() {
     await openAccountsSecret();
+    ensureInstanceKey();
     loadModelStatistics();
     syncCustomProviders();
     await refreshModelLists();

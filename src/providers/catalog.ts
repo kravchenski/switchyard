@@ -377,6 +377,7 @@ export function createApiProvider(definition: ApiProviderDefinition, overrides: 
     ...flagshipOnly(definition),
     ...(savedKey ? { savedKeys: savedKey } : {}),
     ...overrides,
+    ...(definition.custom ? { env: {} } : {}),
   });
 }
 
