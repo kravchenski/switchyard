@@ -30,7 +30,7 @@
     "text": "\"Source Sans 3\",Calibri,\"Helvetica Neue\",Arial,sans-serif",
     "fonts": "family=Playfair+Display:wght@500;600;700&family=Source+Sans+3:wght@400;500;600;700",
     "pptx": {"display": "Georgia", "text": "Calibri"},
-    "look": ["padded"]
+    "look": ["padded", "dark"]
   },
   "clay": {
     "name": "Clay",
@@ -85,6 +85,6 @@
     "text": "\"IBM Plex Sans\",\"Segoe UI\",Calibri,Arial,sans-serif",
     "fonts": "family=IBM+Plex+Sans:wght@400;500;600;700",
     "pptx": {"display": "Calibri", "text": "Calibri"},
-    "look": ["grid", "padded"]
+    "look": ["grid", "padded", "dark"]
   }
 }

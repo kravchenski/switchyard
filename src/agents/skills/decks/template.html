@@ -47,6 +47,27 @@ h2 sup,.caption sup{font-size:14px;margin-left:4px}
 .look-upper h1,.look-upper h2,.look-upper .name{text-transform:uppercase;letter-spacing:0}
 .look-grid .slide:not(.dark):not(:has(.plate)){background-image:linear-gradient(color-mix(in srgb,var(--rule) 70%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--rule) 70%,transparent) 1px,transparent 1px);background-size:48px 48px}
 .look-padded .folio{font-family:var(--display);letter-spacing:.08em;font-variant-numeric:tabular-nums}
+.stack{grid-template-rows:auto 1fr;gap:0}
+.agenda{display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:column;column-gap:72px;align-content:start;margin-top:40px}
+.agenda .item{display:grid;grid-template-columns:64px 1fr;padding:20px 0;border-top:1px solid var(--rule)}
+.agenda .num{font:600 28px/1.1 var(--display);color:var(--accent);font-variant-numeric:tabular-nums}
+.agenda h3{font:600 clamp(20px,1.8vw,26px)/1.2 var(--display)}
+.agenda p{font:400 clamp(15px,1.2vw,18px)/1.45 var(--text);color:var(--muted);margin-top:6px;max-width:40ch}
+.dash{display:grid;grid-template-columns:minmax(220px,3fr) 8fr;gap:40px;margin-top:32px;min-height:0}
+.kpis{display:flex;flex-direction:column;gap:14px}
+.kpi{border:1px solid var(--rule);border-radius:6px;padding:16px 18px;background:var(--paper)}
+.kpi .l{font:500 13px/1.3 var(--text);color:var(--muted)}
+.kpi .v{font:600 clamp(28px,2.8vw,40px)/1.1 var(--display);color:var(--accent);margin-top:6px;font-variant-numeric:tabular-nums}
+.kpi .d{font:500 13px/1.3 var(--text);color:var(--muted);margin-top:4px}
+.fig .pic{flex:1;min-height:0;position:relative;display:flex}
+.fig .pic.has-stat img{object-position:left bottom}
+.fig .stat{position:absolute;left:16px;bottom:16px;min-width:200px}
+.look-dark .fig img{mix-blend-mode:normal}
+.chart.many{grid-template-rows:auto 1fr auto}
+.group{flex:1;align-self:stretch;display:flex;align-items:end;gap:8%}
+.key{display:flex;gap:20px;justify-content:flex-end;margin-bottom:32px;font:500 13px var(--text);color:var(--muted)}
+.key i{display:inline-block;width:10px;height:10px;margin-right:6px;background:color-mix(in srgb,var(--muted) 45%,var(--paper))}
+.key i.hi{background:var(--accent)}
 ol.sources{columns:2;column-gap:64px;list-style:none;counter-reset:s;overflow:auto;margin-top:36px}
 ol.sources li{counter-increment:s;break-inside:avoid;font:400 14px/1.5 var(--text);padding:0 0 16px 32px;position:relative}
 ol.sources li::before{content:counter(s);position:absolute;left:0;top:0;font:600 14px var(--text);color:var(--accent)}
@@ -531,13 +552,30 @@ const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'im
 function figureHtml(slide) {
   const image = slide.image, ext = image.src.split('.').pop().toLowerCase();
   const src = assets[image.src] ? `data:${MIME[ext] || 'image/png'};base64,${assets[image.src]}` : esc(image.src);
-  return `<figure class="fig"><img src="${src}" alt="${esc(image.caption || slide.title)}"><figcaption><b>Fig. ${esc(slide.figure || '')}</b> ${cite(image.caption || '')}<span>${esc(image.credit || '')}</span></figcaption></figure>`;
+  const stat = slide.stat ? kpiHtml(slide.stat, ' stat') : '';
+  return `<figure class="fig"><div class="pic${stat ? ' has-stat' : ''}"><img src="${src}" alt="${esc(image.caption || slide.title)}">${stat}</div><figcaption><b>Fig. ${esc(slide.figure || '')}</b> ${cite(image.caption || '')}<span>${esc(image.credit || '')}</span></figcaption></figure>`;
+}
+
+function kpiHtml(item, extra = '') {
+  return `<div class="kpi${extra}"><div class="l">${cite(item.label || '')}</div><div class="v">${esc(item.value)}</div>${item.delta ? `<div class="d">${cite(item.delta)}</div>` : ''}</div>`;
 }
 
 function chartHtml(chart) {
-  const values = chart.series[0].values;
-  const top = Math.max(...values) || 1;
-  return `<div class="chart"><div class="bars">${values.map((v, i) => `<div class="bar${i === chart.highlight ? ' hi' : ''}" style="height:${v / top * 100}%"><b>${esc(v)}${esc(chart.unit ? ' ' + chart.unit : '')}</b></div>`).join('')}</div><div class="cats">${chart.categories.map(c => `<span>${esc(c)}</span>`).join('')}</div></div>`;
+  const series = chart.series, many = series.length > 1;
+  const top = Math.max(...series.flatMap(item => item.values)) || 1;
+  const bar = (v, hi) => `<div class="bar${hi ? ' hi' : ''}" style="height:${v / top * 100}%"><b>${esc(v)}${esc(chart.unit ? ' ' + chart.unit : '')}</b></div>`;
+  const bars = chart.categories.map((_, i) => many ? `<div class="group">${series.map((item, k) => bar(item.values[i], k === 0)).join('')}</div>` : bar(series[0].values[i], i === chart.highlight));
+  const key = many ? `<div class="key">${series.map((item, k) => `<span><i class="${k ? '' : 'hi'}"></i>${esc(item.name)}</span>`).join('')}</div>` : '';
+  return `<div class="chart${many ? ' many' : ''}">${key}<div class="bars">${bars.join('')}</div><div class="cats">${chart.categories.map(c => `<span>${esc(c)}</span>`).join('')}</div></div>`;
+}
+
+function agendaHtml(slide) {
+  const items = slide.items || [];
+  return `<div class="body stack"><h2>${cite(slide.title)}</h2><div class="agenda" style="grid-template-rows:repeat(${Math.ceil(items.length / 2)},auto)">${items.map((item, k) => `<div class="item"><span class="num">${String(k + 1).padStart(2, '0')}</span><div><h3>${cite(item.title)}</h3>${item.text ? `<p>${cite(item.text)}</p>` : ''}</div></div>`).join('')}</div></div>`;
+}
+
+function dashboardHtml(slide) {
+  return `<div class="body stack"><h2>${cite(slide.title)}</h2><div class="dash"><div class="kpis">${(slide.kpis || []).map(item => kpiHtml(item)).join('')}</div>${slide.chart ? chartHtml(slide.chart) : '<div></div>'}</div></div>`;
 }
 
 function slideHtml(slide, index, total) {
@@ -551,6 +589,8 @@ function slideHtml(slide, index, total) {
   }
   else if (slide.type === 'number') body = `<div class="body figure"><h2>${cite(slide.title)}</h2><div><div class="value">${esc(slide.value)}<i>${esc(slide.unit || '')}</i></div><p class="caption">${cite(slide.label || '')}</p></div></div>`;
   else if (slide.type === 'sources') body = `<div class="body claim" style="grid-template-columns:1fr;gap:24px"><h2>Sources</h2><ol class="sources">${order.map(id => `<li>${esc(deck.sources[id])}</li>`).join('')}</ol></div>`;
+  else if (slide.type === 'agenda') body = agendaHtml(slide);
+  else if (slide.type === 'dashboard') body = dashboardHtml(slide);
   else if (slide.image) body = `<div class="body claim"><div><h2>${cite(slide.title)}</h2>${paras}</div>${figureHtml(slide)}</div>`;
   else if (slide.chart) body = `<div class="body claim"><div><h2>${cite(slide.title)}</h2>${paras}</div>${chartHtml(slide.chart)}</div>`;
   else body = `<div class="body claim"><h2>${cite(slide.title)}</h2>${paras}</div>`;

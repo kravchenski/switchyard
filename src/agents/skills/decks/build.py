@@ -257,6 +257,31 @@ def cite_ids(value):
     return []
 
 
+def sourced(where, value, *context):
+    if NUMBER.search(CITE.sub("", value or "")) and not any(CITE.search(text or "") for text in (value, *context)):
+        return [f"{where}: number without a source: {value[:60]}"]
+    return []
+
+
+def layout_problems(slide, where):
+    problems = []
+    kind = slide.get("type", "claim")
+    if kind == "agenda" and not 2 <= len(slide.get("items", [])) <= 6:
+        problems.append(f"{where}: agenda has {len(slide.get('items', []))} items; keep 2-6")
+    if kind == "dashboard":
+        kpis = slide.get("kpis", [])
+        if not 1 <= len(kpis) <= 4:
+            problems.append(f"{where}: dashboard has {len(kpis)} numbers; keep 1-4")
+        if not slide.get("chart"):
+            problems.append(f"{where}: dashboard needs a chart next to its numbers")
+        for kpi in kpis:
+            problems += sourced(where, kpi.get("value", ""), kpi.get("label"), kpi.get("delta"))
+    stat = slide.get("stat")
+    if stat:
+        problems += sourced(where, stat.get("value", ""), stat.get("label"))
+    return problems
+
+
 def check(deck, base):
     problems = []
     if deck.get("style", DEFAULT_STYLE) not in STYLES:
@@ -278,6 +303,7 @@ def check(deck, base):
                 problems.append(f"{where}: number without a source: {text[:60]}")
         if slide.get("type", "claim") == "claim" and not slide.get("model") and not slide.get("image") and not slide.get("chart"):
             problems.append(f"{where}: text only; add a picture (build.py images) or a chart")
+        problems += layout_problems(slide, where)
         image = slide.get("image")
         if image:
             if not (base / image.get("src", "")).is_file():
@@ -328,8 +354,8 @@ SAMPLE = {
     "sources": {"sample": "Sample figures, not real data."},
     "slides": [
         {"type": "title"},
-        {"type": "claim", "title": "Revenue grew every quarter", "points": ["Each quarter beat the one before [sample]", "The last quarter was the strongest [sample]"],
-         "chart": {"categories": ["Q1", "Q2", "Q3", "Q4"], "series": [{"name": "Revenue", "values": [21, 26, 30, 38]}], "unit": "M", "highlight": 3}},
+        {"type": "dashboard", "title": "Revenue beat the plan every quarter", "kpis": [{"label": "Revenue [sample]", "value": "115M", "delta": "+21% on last year"}, {"label": "Margin [sample]", "value": "24%", "delta": "Plan 22%"}],
+         "chart": {"categories": ["Q1", "Q2", "Q3", "Q4"], "series": [{"name": "Actual", "values": [21, 26, 30, 38]}, {"name": "Plan", "values": [20, 23, 27, 31]}], "unit": "M"}},
         {"type": "number", "title": "Most customers came back", "value": "82", "unit": "%", "label": "Customers who renewed [sample]"},
         {"type": "sources"},
     ],

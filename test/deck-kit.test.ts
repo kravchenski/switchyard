@@ -170,4 +170,55 @@ describe('science deck kit', () => {
       await rm(dir, { recursive: true, force: true });
     }
   }, 120000);
+
+  const kpis = [{ label: 'Revenue [hall]', value: '$12.4M', delta: '+18% YoY [hall]' }, { label: 'Net margin [hall]', value: '24.5%' }];
+  const twoSeries = { categories: ['Q1', 'Q2'], series: [{ name: '2025', values: [3, 4] }, { name: '2024', values: [2, 3] }], unit: 'M' };
+
+  test('accepts an agenda, a dashboard and a stat card without problems', async () => {
+    const { dir, code, report } = await build({ title: 'Review', pptx: false, sources: { hall: 'Hall (2020).' }, slides: [
+      { type: 'title' },
+      { type: 'agenda', title: 'What we cover', items: [{ title: 'Context', text: 'Where we started' }, { title: 'Results', text: 'What changed' }] },
+      { type: 'dashboard', title: 'Revenue grew every quarter [hall]', kpis, chart: twoSeries },
+      { type: 'sources' },
+    ] });
+    try {
+      expect(report.problems).toEqual([]);
+      expect(code).toBe(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('reports agendas, dashboards and stat cards that break the rules', async () => {
+    const items = Array.from({ length: 7 }, (_, k) => ({ title: `Part ${k}` }));
+    const { dir, report } = await build({ title: 'Review', pptx: false, sources: { hall: 'Hall (2020).' }, slides: [
+      { type: 'agenda', title: 'What we cover', items },
+      { type: 'dashboard', title: 'Revenue [hall]', kpis: [...kpis, ...kpis, { label: 'Churn', value: '3%' }], chart: twoSeries },
+      { type: 'dashboard', title: 'Revenue [hall]', kpis },
+      { type: 'claim', title: 'Market [hall]', points: ['x [hall]'], image: { src: 'models/heart.glb', credit: 'c' }, stat: { value: '$4.2B', label: 'Market cap' } },
+      { type: 'sources' },
+    ] });
+    await rm(dir, { recursive: true, force: true });
+    expect(report.problems).toContain('slide 1: agenda has 7 items; keep 2-6');
+    expect(report.problems).toContain('slide 2: dashboard has 5 numbers; keep 1-4');
+    expect(report.problems.join('\n')).toContain('slide 2: number without a source: 3%');
+    expect(report.problems).toContain('slide 3: dashboard needs a chart next to its numbers');
+    expect(report.problems.join('\n')).toContain('slide 4: number without a source: $4.2B');
+  });
+
+  test.if(Boolean(Bun.which('uv')))('exports the agenda and the dashboard with every chart series', async () => {
+    const { dir, report } = await build({ title: 'Review', sources: { hall: 'Hall (2020).' }, slides: [
+      { type: 'title' },
+      { type: 'agenda', title: 'What we cover', items: [{ title: 'Context', text: 'Where we started' }, { title: 'Results', text: 'What changed' }] },
+      { type: 'dashboard', title: 'Revenue grew every quarter [hall]', kpis, chart: twoSeries },
+      { type: 'sources' },
+    ] });
+    try {
+      expect(report.written).toContain('deck.pptx');
+      const read = Bun.spawnSync(['python3', '-c', 'import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);c=[n for n in z.namelist() if n.startswith("ppt/charts/chart")][0];print(z.read("ppt/slides/slide2.xml").decode());print(z.read("ppt/slides/slide3.xml").decode());print("SERIES", z.read(c).decode().count("<c:ser>"))', join(dir, 'deck.pptx')]).stdout.toString();
+      for (const text of ['Context', 'Where we started', '$12.4M', 'Net margin', 'SERIES 2']) expect(read).toContain(text);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 120000);
 });

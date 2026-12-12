@@ -8,7 +8,8 @@ from pathlib import Path
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
+from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.util import Inches, Pt
@@ -148,8 +149,11 @@ class Deck:
         left_w, right_x = Inches(5.0), M + Inches(5.6)
         right_w = W - right_x - M
         figure_h = H - CONTENT_Y - Inches(1.4)
-        if s.get("image") and self.picture(slide, self.image_path(s), right_x, CONTENT_Y, right_w, figure_h):
+        picture = s.get("image") and self.picture(slide, self.image_path(s), right_x, CONTENT_Y, right_w, figure_h)
+        if picture:
             self.caption(slide, right_x, CONTENT_Y + figure_h + Inches(0.12), right_w, s["image"], s.get("figure"))
+            if s.get("stat"):
+                self.card(slide, picture.left + Inches(0.25), picture.top + picture.height - Inches(1.35), Inches(2.6), Inches(1.1), s["stat"])
             self.points(slide, s.get("points", []), M, CONTENT_Y, left_w)
         elif s.get("chart"):
             self.chart(slide, s["chart"], right_x, CONTENT_Y, right_w, figure_h + Inches(0.6))
@@ -157,16 +161,72 @@ class Deck:
         else:
             self.points(slide, s.get("points", []), M, CONTENT_Y, Inches(8.5))
 
+    def card(self, slide, x, y, w, h, item, fill=True):
+        box = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, x, y, w, h)
+        box.shadow.inherit = False
+        if fill:
+            box.fill.solid()
+            box.fill.fore_color.rgb = self.paper
+        else:
+            box.fill.background()
+        box.line.color.rgb, box.line.width = self.faint, Pt(0.75)
+        pad = Inches(0.18)
+        frame = self.text(slide, x + pad, y + pad, w - 2 * pad, h - 2 * pad, item.get("label", ""), 11, tone=self.muted)
+        self.runs(frame.add_paragraph(), item.get("value", ""), 28, head=True, tone=self.accent)
+        if item.get("delta"):
+            self.runs(frame.add_paragraph(), item["delta"], 11, tone=self.muted)
+
+    def agenda(self, s, index, total, notes):
+        slide = self.slide(index, total, s.get("title", ""), notes=notes)
+        items = s.get("items", [])
+        rows = max(1, (len(items) + 1) // 2)
+        gap = Inches(0.8)
+        col_w = (W - 2 * M - gap) // 2
+        row_h = min(Inches(1.3), (H - CONTENT_Y - Inches(0.9)) // rows)
+        for k, item in enumerate(items):
+            x, y = M + (k // rows) * (col_w + gap), CONTENT_Y + (k % rows) * row_h
+            self.text(slide, x, y, Inches(0.8), Inches(0.5), f"{k + 1:02d}", 22, head=True, tone=self.accent)
+            frame = self.text(slide, x + Inches(0.8), y, col_w - Inches(0.8), row_h, item.get("title", ""), 20, head=True)
+            if item.get("text"):
+                self.runs(frame.add_paragraph(), item["text"], 14, tone=self.muted)
+
+    def dashboard(self, s, index, total, notes):
+        slide = self.slide(index, total, s.get("title", ""), notes=notes)
+        kpis = s.get("kpis", [])
+        gap, card_w = Inches(0.2), Inches(3.4)
+        height = H - CONTENT_Y - Inches(0.9)
+        card_h = min(Inches(1.5), (height - gap * (len(kpis) - 1)) // max(1, len(kpis)))
+        for k, kpi in enumerate(kpis):
+            self.card(slide, M, CONTENT_Y + k * (card_h + gap), card_w, card_h, kpi, fill=False)
+        if s.get("chart"):
+            x = M + card_w + Inches(0.5)
+            self.chart(slide, s["chart"], x, CONTENT_Y, W - x - M, height)
+
     def chart(self, slide, chart, x, y, w, h):
         data = CategoryChartData()
         data.categories = chart["categories"]
-        data.add_series(chart["series"][0].get("name", ""), chart["series"][0]["values"])
+        series = chart["series"]
+        for item in series:
+            data.add_series(item.get("name", ""), item["values"])
         graphic = slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, x, y, w, h, data).chart
-        graphic.has_legend, graphic.has_title = False, False
+        graphic.has_legend, graphic.has_title = len(series) > 1, False
+        if graphic.has_legend:
+            graphic.legend.position, graphic.legend.include_in_layout = XL_LEGEND_POSITION.TOP, False
+            graphic.legend.font.size = Pt(12)
         graphic.font.size, graphic.font.name = Pt(12), self.body_font
         graphic.font.color.rgb = self.muted
         plot = graphic.plots[0]
-        plot.gap_width, plot.has_data_labels = 70, True
+        plot.gap_width, plot.has_data_labels = 70, len(series) == 1
+        quiet = RGBColor(*(round(m * 0.45 + p * 0.55) for m, p in zip(self.muted, self.paper)))
+        if len(series) > 1:
+            for k, item in enumerate(plot.series):
+                item.format.fill.solid()
+                item.format.fill.fore_color.rgb = self.accent if k == 0 else quiet
+            graphic.category_axis.format.line.color.rgb = self.ink
+            graphic.category_axis.tick_labels.font.size = Pt(12)
+            graphic.value_axis.has_major_gridlines = False
+            graphic.value_axis.tick_labels.font.size = Pt(11)
+            return
         labels = plot.data_labels
         labels.font.size, labels.font.bold, labels.position = Pt(14), True, XL_LABEL_POSITION.OUTSIDE_END
         labels.font.color.rgb = self.ink
@@ -174,7 +234,7 @@ class Deck:
             labels.number_format, labels.number_format_is_linked = f'0" {chart["unit"]}"', False
         for k, point in enumerate(plot.series[0].points):
             point.format.fill.solid()
-            point.format.fill.fore_color.rgb = self.accent if k == chart.get("highlight") else RGBColor(*(round(m * 0.45 + p * 0.55) for m, p in zip(self.muted, self.paper)))
+            point.format.fill.fore_color.rgb = self.accent if k == chart.get("highlight") else quiet
         graphic.value_axis.visible = False
         graphic.value_axis.has_major_gridlines = False
         graphic.category_axis.format.line.color.rgb = self.ink
@@ -243,6 +303,10 @@ class Deck:
                 self.number(s, index, total, notes)
             elif kind == "topic":
                 self.topic(s, index, total, notes)
+            elif kind == "agenda":
+                self.agenda(s, index, total, notes)
+            elif kind == "dashboard":
+                self.dashboard(s, index, total, notes)
             elif kind == "sources":
                 self.sources(s, index, total)
             else:
