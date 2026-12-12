@@ -1,4 +1,4 @@
-import type { ApiProviderDefinition } from './catalog.ts';
+import { API_KEY_PROVIDERS, type ApiProviderDefinition } from './catalog.ts';
 
 export interface CustomProvider {
   id: string;
@@ -11,6 +11,11 @@ export const CUSTOM_PROVIDERS_SETTING = 'providers.custom';
 const ID = /^[a-z0-9][a-z0-9-]{1,31}$/;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const MAX_LABEL = 40;
+const RESERVED_KEY_ENVS = new Set(['GATEWAY_API_KEY', ...API_KEY_PROVIDERS.map(provider => provider.apiKeyEnv)]);
+
+function keyEnvName(id: string) {
+  return `${id.toUpperCase().replace(/-/g, '_')}_API_KEY`;
+}
 
 function normalizeUrl(value: string) {
   let url: URL;
@@ -31,6 +36,7 @@ export function validateCustomProvider(input: { id: string; label?: string; base
   const id = input.id.trim().toLowerCase();
   if (!ID.test(id)) throw new Error('Use 2-32 lowercase letters, digits or dashes for the provider id');
   if (taken(id)) throw new Error(`Provider id already in use: ${id}`);
+  if (RESERVED_KEY_ENVS.has(keyEnvName(id))) throw new Error(`Provider id ${id} would share ${keyEnvName(id)} with a built-in provider; pick another id`);
   const label = (input.label ?? '').trim() || id;
   if (label.length > MAX_LABEL) throw new Error(`Keep the name under ${MAX_LABEL} characters`);
   return { id, label, baseUrl: normalizeUrl(input.baseUrl) };
@@ -60,7 +66,7 @@ export function customProviderDefinition(provider: CustomProvider): ApiProviderD
     id: provider.id,
     label: provider.label,
     baseUrl: provider.baseUrl,
-    apiKeyEnv: `${provider.id.toUpperCase().replace(/-/g, '_')}_API_KEY`,
+    apiKeyEnv: keyEnvName(provider.id),
     keyUrl: provider.baseUrl,
     keyOptional: true,
     namespace: true,

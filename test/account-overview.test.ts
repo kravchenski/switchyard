@@ -55,4 +55,12 @@ describe('account overview', () => {
     expect(rows[1]).toEqual({ id: 'nvidia', kind: 'api-key', state: 'unknown', detail: 'registry locked: ACCOUNTS_SECRET is not set', auto: true });
     expect(rows.map(row => row.state)).toEqual(['not-connected', 'unknown']);
   });
+
+  test('does not count environment keys for custom providers', () => {
+    const rows = buildOverview(input({
+      env: { OPENAI_API_KEY: 'fake-env-key' },
+      apiKeyProviders: [{ id: 'openai', label: 'Lab', custom: true, apiKeyEnv: 'OPENAI_API_KEY', keyOptional: true }],
+    }));
+    expect(rows.find(row => row.id === 'openai')?.detail).toBe('Works without a key');
+  });
 });
