@@ -1,9 +1,9 @@
 ---
 name: switchyard-decks
-description: Builds scientific presentations as interactive HTML - one deck.html plus one page per topic with a real, detailed 3D model (a heart, a molecule, an engine, a planet) that can be rotated, taken apart, cut in section and toured part by part, with a source behind every claim. Use whenever the user asks for a presentation, deck, slides, a lecture or an explainer.
+description: Builds presentations in one of eight styles (science, data, finance, business, marketing, education, strategy, technology) as interactive HTML and an editable deck.pptx - one deck.html plus one page per topic with a real, detailed 3D model (a heart, a molecule, an engine, a planet) that can be rotated, taken apart, cut in section and toured part by part, with a source behind every claim. Use whenever the user asks for a presentation, deck, slides, a lecture or an explainer.
 ---
 
-# Science decks
+# Decks
 
 You write one `deck.json`. `scripts/build.py` fetches the 3D models, checks the deck and writes `deck.html` and `topics/NN-name.html`. Every page is a single file with the model embedded, so it opens from disk. Do not write HTML, CSS or three.js yourself. That keeps a deck to a few thousand tokens.
 
@@ -16,12 +16,14 @@ You write one `deck.json`. `scripts/build.py` fetches the 3D models, checks the 
 - Structure: question → background → mechanism (the 3D topics) → evidence → limitations → takeaway → sources.
 - Look things up with the web tools or the `switchyard-browser` tools in the user's Chrome. Never sign in, buy or post while researching.
 
-## 2. Find the look the way the Switchyard UI was designed
+## 2. Pick a style
 
-1. Collect 4-6 references for the topic: Dribbble (`dribbble.com/search/<topic> presentation`), Behance, Awwwards, Refero and journal figures (Nature, Distill). Open them with `switchyard-browser` and take screenshots, or use web search.
-2. Write a 4-line brief in `deck.json` `"brief"`: mood, palette (at most 4 colors: paper, ink, muted, one accent), type (one family), and what you borrowed from which reference.
-3. The pages are drawn like plates from a scientific atlas: white paper, a serif for titles and a sans for text, leader-line labels, a legend and Roman-numbered steps. The title slide is dark with the deck picture (`"image"` at the top level) bleeding off the right edge. Every other slide carries a picture, a chart, a big number or the 3D model. Change only colors in `"theme"` (`paper`, `ink`, `muted`, `line`, `rule`, `accent`) when the brief needs it.
-4. Never: gradients, glass, glow, emoji, kickers over every title, lines under titles, color bars, cream backgrounds, 01/02/03 markers, invented stat rows, several accent colors, centered body text, a title ending in a period.
+1. Run `build.py styles <deck folder>`. It prints every style (`id`, `category`, `description`) and writes `styles.html`, a gallery with a live preview of each style filtered by category.
+2. When the user named a style or described one ("the black and gold one", "like an engineering report"), take it. Otherwise match the topic to a category: Science `atlas`, Data `terminal`, Finance `ledger`, Business `clay`, Marketing `signal`, Education `harbor`, Strategy `moss`, Technology `night`. When two fit equally, open `styles.html` with `switchyard-browser`, show the user and ask.
+3. Set `"style": "<id>"` in `deck.json` (default `atlas`). The style sets the colors, the fonts, the cover and the page chrome for the HTML and for `deck.pptx`.
+4. Write a 2-line brief in `"brief"`: why this style fits and what, if anything, you changed. Change only colors in `"theme"` (`paper`, `ink`, `muted`, `line`, `rule`, `accent`, `cover`, `onCover`), for example the user's brand color as `accent`.
+5. Every slide except the cover carries a picture, a chart, a big number or the 3D model.
+6. Never: gradients, glass, glow, emoji, kickers over every title, lines under titles, color bars, 01/02/03 markers, invented stat rows, several accent colors, centered body text, a title ending in a period.
 
 ## 3. Get a real 3D model for each topic
 

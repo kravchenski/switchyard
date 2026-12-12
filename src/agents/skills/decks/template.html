@@ -6,9 +6,9 @@
 <title>__TITLE__</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400&family=Source+Sans+3:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?__FONTS__&display=swap">
 <style>
-:root{--paper:#FFFFFF;--ink:#171717;--muted:#6B6B6B;--line:#171717;--rule:#E4E4E4;--accent:#A3302A;--display:"Source Serif 4",Cambria,Georgia,serif;--text:"Source Sans 3",Calibri,"Helvetica Neue",Arial,sans-serif}
+:root{--paper:#FFFFFF;--ink:#171717;--muted:#6B6B6B;--line:#171717;--rule:#E4E4E4;--accent:#A3302A;--cover:#171717;--onCover:#FFFFFF;--display:"Source Serif 4",Cambria,Georgia,serif;--text:"Source Sans 3",Calibri,"Helvetica Neue",Arial,sans-serif}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;background:var(--paper);color:var(--ink);font-family:var(--text);-webkit-font-smoothing:antialiased;overflow:hidden}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
@@ -18,13 +18,13 @@ a{color:inherit}
 .folio{position:absolute;left:64px;bottom:24px;font:500 12px var(--text);color:var(--muted)}
 .body{flex:1;min-height:0;display:grid}
 .cover{position:static}
-.slide.dark{background:var(--ink);color:var(--paper)}
-.slide.dark .folio,.slide.dark .by{color:#A8A8A8}
+.slide.dark{background:var(--cover);color:var(--onCover)}
+.slide.dark .folio,.slide.dark .by{color:var(--onCover);opacity:.66}
 .cover{grid-template-columns:1fr;align-content:end;gap:48px}
 .cover.split{grid-template-columns:1fr;padding-right:48%}
 .cover .words{align-self:end;padding-bottom:8px}
 .cover h1{font:600 clamp(48px,5.6vw,88px)/1.02 var(--display);letter-spacing:-.02em;max-width:14ch;text-wrap:balance}
-.cover .sub{font:400 clamp(18px,1.6vw,24px)/1.4 var(--text);margin-top:24px;max-width:36ch;color:#CFCFCF}
+.cover .sub{font:400 clamp(18px,1.6vw,24px)/1.4 var(--text);margin-top:24px;max-width:36ch;color:var(--onCover);opacity:.82}
 .cover .by{font:500 13px/1.6 var(--text);margin-top:40px}
 .cover img{position:absolute;top:0;right:0;width:45%;height:100%;object-fit:cover}
 h2{font:600 clamp(30px,3vw,44px)/1.1 var(--display);letter-spacing:-.015em;text-wrap:balance;max-width:20ch}
@@ -41,9 +41,12 @@ h2 sup,.caption sup{font-size:14px;margin-left:4px}
 .figure .caption{font:400 clamp(17px,1.4vw,21px)/1.45 var(--text);max-width:34ch;margin-top:28px;color:var(--muted)}
 .chart{display:grid;grid-template-rows:1fr auto;gap:12px;min-height:44vh}
 .bars{display:flex;align-items:end;gap:6%;border-bottom:1px solid var(--line)}
-.bar{flex:1;background:#BDBDBD;position:relative;min-height:1px}.bar.hi{background:var(--accent)}
+.bar{flex:1;background:color-mix(in srgb,var(--muted) 45%,var(--paper));position:relative;min-height:1px}.bar.hi{background:var(--accent)}
 .bar b{position:absolute;top:-24px;left:0;right:0;text-align:center;font:600 14px var(--text)}
 .cats{display:flex;gap:6%}.cats span{flex:1;text-align:center;font:500 13px/1.3 var(--text);color:var(--muted)}
+.look-upper h1,.look-upper h2,.look-upper .name{text-transform:uppercase;letter-spacing:0}
+.look-grid .slide:not(.dark):not(:has(.plate)){background-image:linear-gradient(color-mix(in srgb,var(--rule) 70%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--rule) 70%,transparent) 1px,transparent 1px);background-size:48px 48px}
+.look-padded .folio{font-family:var(--display);letter-spacing:.08em;font-variant-numeric:tabular-nums}
 ol.sources{columns:2;column-gap:64px;list-style:none;counter-reset:s;overflow:auto;margin-top:36px}
 ol.sources li{counter-increment:s;break-inside:avoid;font:400 14px/1.5 var(--text);padding:0 0 16px 32px;position:relative}
 ol.sources li::before{content:counter(s);position:absolute;left:0;top:0;font:600 14px var(--text);color:var(--accent)}
@@ -141,6 +144,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const deck = __DECK__;
 const assets = __ASSETS__;
 for (const [key, value] of Object.entries(deck.theme || {})) document.documentElement.style.setProperty(`--${key}`, value);
+for (const look of deck.look || []) document.body.classList.add(`look-${look}`);
+const pad = n => (deck.look || []).includes('padded') ? String(n).padStart(2, '0') : String(n);
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
 const topicPage = document.body.classList.contains('topic');
 const order = [...(deck.citeOrder || [])];
@@ -549,7 +554,7 @@ function slideHtml(slide, index, total) {
   else if (slide.image) body = `<div class="body claim"><div><h2>${cite(slide.title)}</h2>${paras}</div>${figureHtml(slide)}</div>`;
   else if (slide.chart) body = `<div class="body claim"><div><h2>${cite(slide.title)}</h2>${paras}</div>${chartHtml(slide.chart)}</div>`;
   else body = `<div class="body claim"><h2>${cite(slide.title)}</h2>${paras}</div>`;
-  return `<section class="slide${slide.type === 'title' ? ' dark' : ''}">${body}<span class="folio">${index + 1} / ${total}</span></section>`;
+  return `<section class="slide${slide.type === 'title' ? ' dark' : ''}">${body}<span class="folio">${pad(index + 1)} / ${pad(total)}</span></section>`;
 }
 
 const root = document.getElementById('root');
@@ -567,7 +572,7 @@ function show(i) {
   if (!topicPage) history.replaceState(null, '', `#${n + 1}`);
   return n;
 }
-let current = show(Number(location.hash.slice(1)) - 1 || 0);
+let current = show(deck.start ?? (Number(location.hash.slice(1)) - 1 || 0));
 sections.forEach(s => s.querySelectorAll('.paras p').forEach((p, k) => { if (k) p.classList.add('later'); }));
 function advance(d) {
   const hidden = sections[current].querySelectorAll('.paras p.later'), shown = sections[current].querySelectorAll('.paras p:not(.later)');

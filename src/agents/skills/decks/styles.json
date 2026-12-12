@@ -1,0 +1,90 @@
+{
+  "atlas": {
+    "name": "Atlas",
+    "category": "Science",
+    "description": "White paper, serif titles and one red accent, drawn like plates from a scientific atlas. Lectures, medicine, biology, physics.",
+    "colors": {"paper": "#FFFFFF", "ink": "#171717", "muted": "#6B6B6B", "line": "#171717", "rule": "#E4E4E4", "accent": "#A3302A", "cover": "#171717", "onCover": "#FFFFFF"},
+    "display": "\"Source Serif 4\",Cambria,Georgia,serif",
+    "text": "\"Source Sans 3\",Calibri,\"Helvetica Neue\",Arial,sans-serif",
+    "fonts": "family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400&family=Source+Sans+3:wght@400;500;600;700",
+    "pptx": {"display": "Cambria", "text": "Calibri"},
+    "look": []
+  },
+  "terminal": {
+    "name": "Terminal",
+    "category": "Data",
+    "description": "Grid paper, monospaced upper-case titles and a green accent, like an engineering report. Metrics reviews, analytics, technical audits.",
+    "colors": {"paper": "#F6F7F4", "ink": "#15201B", "muted": "#5E6B64", "line": "#15201B", "rule": "#DCE3DE", "accent": "#0B7A4B", "cover": "#F6F7F4", "onCover": "#0B7A4B"},
+    "display": "\"JetBrains Mono\",Consolas,\"SFMono-Regular\",Menlo,monospace",
+    "text": "\"IBM Plex Sans\",\"Segoe UI\",Calibri,Arial,sans-serif",
+    "fonts": "family=JetBrains+Mono:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600;700",
+    "pptx": {"display": "Consolas", "text": "Calibri"},
+    "look": ["upper", "grid", "padded"]
+  },
+  "ledger": {
+    "name": "Ledger",
+    "category": "Finance",
+    "description": "Near-black pages, warm ivory type and a gold accent. Annual results, investor updates, board packs.",
+    "colors": {"paper": "#121212", "ink": "#ECE6D8", "muted": "#9C9584", "line": "#ECE6D8", "rule": "#2E2B26", "accent": "#C9A24A", "cover": "#000000", "onCover": "#ECE6D8"},
+    "display": "\"Playfair Display\",Georgia,serif",
+    "text": "\"Source Sans 3\",Calibri,\"Helvetica Neue\",Arial,sans-serif",
+    "fonts": "family=Playfair+Display:wght@500;600;700&family=Source+Sans+3:wght@400;500;600;700",
+    "pptx": {"display": "Georgia", "text": "Calibri"},
+    "look": ["padded"]
+  },
+  "clay": {
+    "name": "Clay",
+    "category": "Business",
+    "description": "Warm paper, a terracotta cover and soft serif titles. Company updates, workshops, culture and people topics.",
+    "colors": {"paper": "#FAF6F0", "ink": "#2B2118", "muted": "#7A6A5C", "line": "#2B2118", "rule": "#E8DED2", "accent": "#B5512B", "cover": "#B5512B", "onCover": "#FAF6F0"},
+    "display": "Fraunces,Georgia,serif",
+    "text": "\"Source Sans 3\",Calibri,\"Helvetica Neue\",Arial,sans-serif",
+    "fonts": "family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Source+Sans+3:wght@400;500;600;700",
+    "pptx": {"display": "Georgia", "text": "Calibri"},
+    "look": []
+  },
+  "signal": {
+    "name": "Signal",
+    "category": "Marketing",
+    "description": "Black and white with one red, condensed upper-case headlines. Pitches, launches, brand and campaign decks.",
+    "colors": {"paper": "#FFFFFF", "ink": "#0D0D0D", "muted": "#5C5C5C", "line": "#0D0D0D", "rule": "#E6E6E6", "accent": "#E3120B", "cover": "#0D0D0D", "onCover": "#FFFFFF"},
+    "display": "Oswald,Bahnschrift,\"Arial Narrow\",Impact,sans-serif",
+    "text": "\"Source Sans 3\",Calibri,\"Helvetica Neue\",Arial,sans-serif",
+    "fonts": "family=Oswald:wght@500;600;700&family=Source+Sans+3:wght@400;500;600;700",
+    "pptx": {"display": "Arial Narrow", "text": "Arial"},
+    "look": ["upper"]
+  },
+  "harbor": {
+    "name": "Harbor",
+    "category": "Education",
+    "description": "Navy type, a teal accent and a clean sans throughout. Courses, training, thesis defences.",
+    "colors": {"paper": "#FFFFFF", "ink": "#0F2A44", "muted": "#5A6B7D", "line": "#0F2A44", "rule": "#DDE4EC", "accent": "#0F7C7A", "cover": "#0F2A44", "onCover": "#FFFFFF"},
+    "display": "\"IBM Plex Sans\",\"Segoe UI\",Calibri,Arial,sans-serif",
+    "text": "\"IBM Plex Sans\",\"Segoe UI\",Calibri,Arial,sans-serif",
+    "fonts": "family=IBM+Plex+Sans:wght@400;500;600;700",
+    "pptx": {"display": "Calibri", "text": "Calibri"},
+    "look": ["padded"]
+  },
+  "moss": {
+    "name": "Moss",
+    "category": "Strategy",
+    "description": "Pale green paper, forest-green ink and a bookish serif. Strategy, sustainability, policy and long-range plans.",
+    "colors": {"paper": "#F3F5EF", "ink": "#1D3528", "muted": "#5F6F63", "line": "#1D3528", "rule": "#DCE3D6", "accent": "#3F7D3A", "cover": "#1D3528", "onCover": "#F3F5EF"},
+    "display": "Newsreader,Georgia,serif",
+    "text": "\"Source Sans 3\",Calibri,\"Helvetica Neue\",Arial,sans-serif",
+    "fonts": "family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Source+Sans+3:wght@400;500;600;700",
+    "pptx": {"display": "Georgia", "text": "Calibri"},
+    "look": []
+  },
+  "night": {
+    "name": "Night",
+    "category": "Technology",
+    "description": "Dark slate pages on a faint grid with a single blue accent. Product reviews, architecture, AI and software topics.",
+    "colors": {"paper": "#0E1116", "ink": "#E6EAF0", "muted": "#8B95A3", "line": "#E6EAF0", "rule": "#232A34", "accent": "#4FA3FF", "cover": "#0E1116", "onCover": "#E6EAF0"},
+    "display": "\"IBM Plex Sans\",\"Segoe UI\",Calibri,Arial,sans-serif",
+    "text": "\"IBM Plex Sans\",\"Segoe UI\",Calibri,Arial,sans-serif",
+    "fonts": "family=IBM+Plex+Sans:wght@400;500;600;700",
+    "pptx": {"display": "Calibri", "text": "Calibri"},
+    "look": ["grid", "padded"]
+  }
+}

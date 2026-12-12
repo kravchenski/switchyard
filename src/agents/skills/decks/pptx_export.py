@@ -13,7 +13,6 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.util import Inches, Pt
 
-HEAD, BODY = "Cambria", "Calibri"
 ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
 CITE = re.compile(r"\[([a-z0-9_-]+)\]", re.I)
 W, H = Inches(13.333), Inches(7.5)
@@ -35,15 +34,17 @@ def lines(text, inches, size):
 class Deck:
     def __init__(self, deck, base):
         self.deck, self.base = deck, base
-        theme = {"paper": "#FFFFFF", "ink": "#171717", "muted": "#6B6B6B", "rule": "#E4E4E4", "accent": "#A3302A", **deck.get("theme", {})}
-        self.paper, self.ink, self.muted, self.faint, self.accent = (color(theme[k]) for k in ["paper", "ink", "muted", "rule", "accent"])
+        theme = {"paper": "#FFFFFF", "ink": "#171717", "muted": "#6B6B6B", "rule": "#E4E4E4", "accent": "#A3302A", "cover": "#171717", "onCover": "#FFFFFF", **deck.get("theme", {})}
+        self.paper, self.ink, self.muted, self.faint, self.accent, self.cover, self.on_cover = (color(theme[k]) for k in ["paper", "ink", "muted", "rule", "accent", "cover", "onCover"])
+        fonts = {"display": "Cambria", "text": "Calibri", **deck.get("pptxFonts", {})}
+        self.head_font, self.body_font = fonts["display"], fonts["text"]
         self.order = list(deck.get("citeOrder", []))
         self.prs = Presentation()
         self.prs.slide_width, self.prs.slide_height = W, H
         part = self.prs.slide_master.part.part_related_by(RT.THEME)
         xml = part.blob.decode()
-        xml = re.sub(r'(<a:majorFont>\s*<a:latin typeface=")[^"]*', rf"\g<1>{HEAD}", xml)
-        xml = re.sub(r'(<a:minorFont>\s*<a:latin typeface=")[^"]*', rf"\g<1>{BODY}", xml)
+        xml = re.sub(r'(<a:majorFont>\s*<a:latin typeface=")[^"]*', rf"\g<1>{self.head_font}", xml)
+        xml = re.sub(r'(<a:minorFont>\s*<a:latin typeface=")[^"]*', rf"\g<1>{self.body_font}", xml)
         part._blob = xml.encode()
 
     def runs(self, paragraph, text, size, head=False, bold=False, italic=False, tone=None):
@@ -83,7 +84,7 @@ class Deck:
     def slide(self, index, total, title=None, dark=False, notes=""):
         slide = self.prs.slides.add_slide(self.prs.slide_layouts[5 if title is not None else 6])
         slide.background.fill.solid()
-        slide.background.fill.fore_color.rgb = self.ink if dark else self.paper
+        slide.background.fill.fore_color.rgb = self.cover if dark else self.paper
         if title is not None:
             box = slide.shapes.title
             box.left, box.top, box.width, box.height = M, TITLE_Y, W - 2 * M, TITLE_H
@@ -131,12 +132,12 @@ class Deck:
         half = W // 2
         has_picture = image and self.picture(slide, self.base / image["src"], half, 0, W - half, H, cover=True)
         width = half - 2 * M if has_picture else W - 2 * M
-        self.text(slide, M, Inches(1.2), width, Inches(3.6), d.get("title", ""), 48, anchor=MSO_ANCHOR.BOTTOM, head=True, tone=self.paper)
+        self.text(slide, M, Inches(1.2), width, Inches(3.6), d.get("title", ""), 48, anchor=MSO_ANCHOR.BOTTOM, head=True, tone=self.on_cover)
         if d.get("subtitle"):
-            self.text(slide, M, Inches(5.0), width, Inches(0.9), d["subtitle"], 20, tone=RGBColor(0xCF, 0xCF, 0xCF))
+            self.text(slide, M, Inches(5.0), width, Inches(0.9), d["subtitle"], 20, tone=self.on_cover)
         by = " · ".join(x for x in [d.get("author"), d.get("date")] if x)
         if by:
-            self.text(slide, M, Inches(6.2), width, Inches(0.4), by, 12, tone=RGBColor(0xA8, 0xA8, 0xA8))
+            self.text(slide, M, Inches(6.2), width, Inches(0.4), by, 12, tone=self.on_cover)
 
     def points(self, slide, items, x, y, w):
         if items:
@@ -162,7 +163,7 @@ class Deck:
         data.add_series(chart["series"][0].get("name", ""), chart["series"][0]["values"])
         graphic = slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, x, y, w, h, data).chart
         graphic.has_legend, graphic.has_title = False, False
-        graphic.font.size, graphic.font.name = Pt(12), BODY
+        graphic.font.size, graphic.font.name = Pt(12), self.body_font
         graphic.font.color.rgb = self.muted
         plot = graphic.plots[0]
         plot.gap_width, plot.has_data_labels = 70, True
@@ -173,7 +174,7 @@ class Deck:
             labels.number_format, labels.number_format_is_linked = f'0" {chart["unit"]}"', False
         for k, point in enumerate(plot.series[0].points):
             point.format.fill.solid()
-            point.format.fill.fore_color.rgb = self.accent if k == chart.get("highlight") else RGBColor(0xBD, 0xBD, 0xBD)
+            point.format.fill.fore_color.rgb = self.accent if k == chart.get("highlight") else RGBColor(*(round(m * 0.45 + p * 0.55) for m, p in zip(self.muted, self.paper)))
         graphic.value_axis.visible = False
         graphic.value_axis.has_major_gridlines = False
         graphic.category_axis.format.line.color.rgb = self.ink

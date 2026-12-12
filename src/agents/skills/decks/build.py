@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Science deck kit: fetch 3D models, list their parts, check a deck.json and build the HTML pages."""
 import base64
+import html as markup
 import json
 import os
 import re
@@ -14,6 +15,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "template.html"
+STYLES = json.loads((HERE / "styles.json").read_text(encoding="utf-8"))
+DEFAULT_STYLE = "atlas"
 AGENT = "switchyard-decks/1.0"
 MAX_MODEL_BYTES = 60 * 1024 * 1024
 CITE = re.compile(r"\[([a-z0-9_-]+)\]", re.I)
@@ -256,6 +259,8 @@ def cite_ids(value):
 
 def check(deck, base):
     problems = []
+    if deck.get("style", DEFAULT_STYLE) not in STYLES:
+        problems.append(f'unknown style "{deck["style"]}"; pick one of: {", ".join(STYLES)}')
     sources = deck.get("sources", {})
     for number, slide in enumerate(deck.get("slides", []), 1):
         where = f"slide {number}"
@@ -310,6 +315,65 @@ def check(deck, base):
     return problems
 
 
+def styled(deck):
+    style = STYLES.get(deck.get("style", DEFAULT_STYLE), STYLES[DEFAULT_STYLE])
+    theme = {**style["colors"], "display": style["display"], "text": style["text"], **deck.get("theme", {})}
+    return {**deck, "theme": theme, "look": style["look"], "fonts": style["fonts"], "pptxFonts": style["pptx"]}
+
+
+SAMPLE = {
+    "title": "How the year went",
+    "subtitle": "A sample deck that shows the style",
+    "author": "Sample author", "date": "2026",
+    "sources": {"sample": "Sample figures, not real data."},
+    "slides": [
+        {"type": "title"},
+        {"type": "claim", "title": "Revenue grew every quarter", "points": ["Each quarter beat the one before [sample]", "The last quarter was the strongest [sample]"],
+         "chart": {"categories": ["Q1", "Q2", "Q3", "Q4"], "series": [{"name": "Revenue", "values": [21, 26, 30, 38]}], "unit": "M", "highlight": 3}},
+        {"type": "number", "title": "Most customers came back", "value": "82", "unit": "%", "label": "Customers who renewed [sample]"},
+        {"type": "sources"},
+    ],
+}
+
+
+def gallery(folder):
+    cards = []
+    for ident, style in STYLES.items():
+        frames = "".join(f'''<div class="frame"><iframe srcdoc="{markup.escape(page(styled({**SAMPLE, "style": ident, "citeOrder": ["sample"], "start": start}), "deck", folder, []), quote=True)}" loading="lazy" title="{markup.escape(style["name"])}"></iframe></div>''' for start in (0, 1))
+        cards.append(f'''<article data-category="{markup.escape(style["category"])}"><div class="frames">{frames}</div><h2>{markup.escape(style["name"])} <span>{markup.escape(style["category"])}</span></h2><p>{markup.escape(style["description"])}</p><code>"style": "{ident}"</code></article>''')
+    categories = "".join(f'<button data-category="{markup.escape(c)}">{markup.escape(c)}</button>' for c in dict.fromkeys(s["category"] for s in STYLES.values()))
+    (Path(folder) / "styles.html").write_text(f'''<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Deck styles</title>
+<style>
+body{{margin:0;padding:40px 48px;font:15px/1.5 system-ui,sans-serif;background:#F4F4F2;color:#1A1A1A}}
+h1{{font-size:28px;margin:0 0 20px}}
+nav{{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:28px}}
+nav button{{font:inherit;padding:6px 14px;border:1px solid #C8C8C4;border-radius:6px;background:#FFF;cursor:pointer}}
+nav button.on{{background:#1A1A1A;color:#FFF;border-color:#1A1A1A}}
+main{{display:grid;grid-template-columns:repeat(auto-fill,minmax(560px,1fr));gap:36px}}
+.frames{{display:grid;grid-template-columns:1fr 1fr;gap:8px}}
+article[hidden]{{display:none}}
+.frame{{aspect-ratio:16/9;overflow:hidden;border:1px solid #D6D6D2;border-radius:6px;background:#FFF;position:relative}}
+.frame iframe{{position:absolute;top:0;left:0;width:1280px;height:720px;border:0;transform-origin:0 0}}
+h2{{font-size:17px;margin:14px 0 4px}} h2 span{{font-weight:400;color:#6B6B66;font-size:13px;margin-left:8px}}
+p{{margin:0 0 8px;color:#45453F}} code{{font-size:13px;color:#6B6B66}}
+</style></head><body>
+<h1>Deck styles</h1>
+<nav><button class="on" data-category="">All</button>{categories}</nav>
+<main>{"".join(cards)}</main>
+<script>
+const fit = () => document.querySelectorAll('.frame').forEach(f => f.firstElementChild.style.transform = `scale(${{f.clientWidth / 1280}})`);
+addEventListener('resize', fit); fit();
+document.querySelector('nav').addEventListener('click', e => {{
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('article').forEach(a => a.hidden = Boolean(b.dataset.category) && a.dataset.category !== b.dataset.category);
+  fit();
+}});
+</script></body></html>
+''', encoding="utf-8")
+
+
 def page(deck, mode, base, models):
     assets = {}
     for src in models:
@@ -320,6 +384,7 @@ def page(deck, mode, base, models):
     html = TEMPLATE.read_text(encoding="utf-8")
     html = html.replace("__TITLE__", re.sub(r"[<>&]", "", deck.get("title", "Deck")))
     html = html.replace("__MODE__", mode)
+    html = html.replace("__FONTS__", markup.escape(deck.get("fonts", STYLES[DEFAULT_STYLE]["fonts"]), quote=True))
     html = html.replace("__ASSETS__", json.dumps(assets))
     return html.replace("__DECK__", data)
 
@@ -347,6 +412,7 @@ def build(spec):
     base = spec.parent
     deck = json.loads(spec.read_text(encoding="utf-8"))
     problems = check(deck, base)
+    deck = styled(deck)
     order = []
     for ident in cite_ids(deck.get("slides", [])):
         if ident in deck.get("sources", {}) and ident not in order:
@@ -399,9 +465,14 @@ def main(args):
     if len(args) == 2 and args[0] == "parts":
         print("\n".join(part_names(args[1])))
         return 0
+    if len(args) in (1, 2) and args[0] == "styles":
+        print(json.dumps([{"id": k, "name": v["name"], "category": v["category"], "description": v["description"]} for k, v in STYLES.items()], ensure_ascii=False, indent=1))
+        if len(args) == 2:
+            gallery(args[1])
+        return 0
     if len(args) == 2 and args[0] == "build":
         return build(args[1])
-    print(__doc__ + "\n\n  build.py fetch nih|pdb|url <id> [name]\n  build.py parts <model>\n  build.py images wikipedia|commons|nasa|openverse <query>\n  build.py image <https-url> <name>\n  build.py build deck.json")
+    print(__doc__ + "\n\n  build.py fetch nih|pdb|url <id> [name]\n  build.py parts <model>\n  build.py images wikipedia|commons|nasa|openverse <query>\n  build.py image <https-url> <name>\n  build.py styles [folder]\n  build.py build deck.json")
     return 2
 
 
