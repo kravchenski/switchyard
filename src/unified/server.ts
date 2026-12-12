@@ -92,6 +92,7 @@ app.use('*', async (c, next) => {
 
 app.use('*', async (c, next) => {
     if (c.req.path === '/health') return next();
+    if (c.req.path === '/v1/gateway/instance' && !c.req.header('origin') && isLocalPeer(c.env, c.req.raw, []) && isLocalRequest(c.req.raw)) return next();
     if (!apiKey && !(isLocalPeer(c.env, c.req.raw, trustedPeers) && isLocalRequest(c.req.raw, trustedOrigins))) {
         return c.json({ error: { message: 'Set GATEWAY_API_KEY to accept requests from other hosts or web pages', type: 'permission_error' } }, 403);
     }

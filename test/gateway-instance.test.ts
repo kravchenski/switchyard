@@ -65,6 +65,16 @@ describe('gateway instance key', () => {
         expect(JSON.stringify(body)).not.toContain(stored.toString('hex'));
         expect((await ask('?challenge=xyz')).status).toBe(400);
         expect((await ask('')).status).toBe(400);
-        expect((await ask(`?challenge=${challenge}`, {})).status).toBe(401);
+        expect((await ask(`?challenge=${challenge}`, { origin: 'http://localhost:5173' })).status).toBe(401);
+    });
+
+    test('answers loopback callers without the gateway key so the desktop can check it before sending the key', async () => {
+        process.env.ACCOUNTS_SECRET_FILE = join(dir, 'keyless', 'secret');
+        const url = `http://127.0.0.1/v1/gateway/instance?challenge=${'1a'.repeat(32)}`;
+        const peer = (address: string) => ({ requestIP: () => ({ address }) });
+
+        expect((await app.fetch(new Request(url), peer('127.0.0.1') as never)).status).toBe(200);
+        expect((await app.fetch(new Request(url), peer('203.0.113.9') as never)).status).toBe(401);
+        expect((await app.fetch(new Request(url, { headers: { origin: 'http://localhost:5173' } }), peer('127.0.0.1') as never)).status).toBe(401);
     });
 });
