@@ -8,7 +8,7 @@ import crypto from 'crypto';
 
 import { isEmptyToolCallResponse } from '../providers/deepseek/client.ts';
 import { conversationalShellText, describesShellCommand, stripEmptyFences, stripLeadingCallTail, hasFabricatedTranscript, isBrokenToolCall, parseToolCallJson, recoverBrokenBashToolCall, stripFabricatedTranscript, stripRejectedToolCalls, toolsToPrompt } from '../core/tools/tool-calls.ts';
-import { bearerToken, isExtensionOrigin, isLocalPeer, isLocalRequest, parseOrigins, parsePeers, tokenMatches } from '../gateway/security.ts';
+import { bearerToken, isExtensionOrigin, isFromWebPage, isJsonRequest, isLocalPeer, isLocalRequest, parseOrigins, parsePeers, tokenMatches } from '../gateway/security.ts';
 import { chatResponseToResponses, responsesToChatRequest } from '../gateway/responses.ts';
 import { ResponsesStreamTranslator } from '../gateway/responses-stream.ts';
 import { anthropicError, anthropicToChatRequest, chatToAnthropicMessage, estimateInputTokens } from '../api/anthropic/messages.ts';
@@ -800,6 +800,12 @@ app.route('/v1/gateway', createAdminRoutes({
 }));
 
 app.post('/mcp', async (c) => {
+    if (isFromWebPage(c.req.raw, trustedOrigins)) {
+        return c.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Web pages cannot use the browser tools' } }, 403);
+    }
+    if (!isJsonRequest(c.req.raw)) {
+        return c.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Content-Type must be application/json' } }, 415);
+    }
     let body: unknown;
     try {
         body = await c.req.json();

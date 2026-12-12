@@ -194,6 +194,24 @@ describe('bridge over the unified server', () => {
         expect(after.result.isError).toBeTrue();
     });
 
+    const mcpWith = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${server.port}/mcp`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...headers },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+    });
+
+    test('refuses MCP requests a web page sent', async () => {
+        expect((await mcpWith({ origin: 'http://localhost:5173' })).status).toBe(403);
+        expect((await mcpWith({ 'sec-fetch-site': 'same-site' })).status).toBe(403);
+        expect((await mcpWith({ 'content-type': 'text/plain' })).status).toBe(415);
+        expect((await mcpWith({ 'content-type': 'application/x-www-form-urlencoded' })).status).toBe(415);
+    });
+
+    test('accepts MCP requests from command-line clients and the extension', async () => {
+        expect((await mcpWith({})).status).toBe(200);
+        expect((await mcpWith({ origin: SWITCHYARD_EXTENSION_ORIGIN })).status).toBe(200);
+    });
+
     test('GET /mcp is not supported', async () => {
         const response = await fetch(`http://127.0.0.1:${server.port}/mcp`, { headers: { authorization: `Bearer ${key}` } });
         expect(response.status).toBe(405);
