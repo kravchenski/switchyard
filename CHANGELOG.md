@@ -1,5 +1,48 @@
 # Changelog
 
+## [3.1.0](https://github.com/kravchenski/switchyard/compare/v3.0.0...v3.1.0) (2026-12-12)
+
+
+### Features
+
+* **desktop:** add SHA-256, HMAC and OS random bytes without new crates ([5bc6b43](https://github.com/kravchenski/switchyard/commit/5bc6b43eba5ac661b26768f5657c489f806ba364))
+* **desktop:** keep the app and gateway running in the system tray ([cdbfd81](https://github.com/kravchenski/switchyard/commit/cdbfd8113d9d4dbe85cc5c0578348114f25aafca))
+* **gateway:** let the desktop app verify the gateway with an instance key challenge ([beb8d02](https://github.com/kravchenski/switchyard/commit/beb8d02377a0e5b4ee7da0e95d5121b02d0dd85e))
+
+
+### Bug Fixes
+
+* **agents:** escape Codex TOML values and write agent configs for the owner only ([20b6f66](https://github.com/kravchenski/switchyard/commit/20b6f666e10e3c776d766a677bca12ec2a1af996))
+* **agents:** retry when a model announces a command and writes it as text ([404f8f7](https://github.com/kravchenski/switchyard/commit/404f8f7fdd128ba338666eb94cd9a238af40dfa3))
+* **browser-bridge:** accept the bridge WebSocket only from the extension origin ([9d68c9d](https://github.com/kravchenski/switchyard/commit/9d68c9d5de4827d938b56c8aad66c6a36e095bb9))
+* **browser-bridge:** refuse MCP requests from web pages and non-JSON bodies ([7573169](https://github.com/kravchenski/switchyard/commit/75731699de801e6f3f3a34ec96228ad08428f89d))
+* **browser-bridge:** take tools and results only from the socket that said hello and cap tool descriptions ([73d5f52](https://github.com/kravchenski/switchyard/commit/73d5f528cc1506172a1fa057a162856cecaf67bf))
+* **desktop:** open links without cmd and only when the URL has no shell characters ([516e103](https://github.com/kravchenski/switchyard/commit/516e1035efaf3227ab9cbe438602071018e56094))
+* **desktop:** open links without cmd, refuse network logo paths and send keys only to a proven gateway ([95d7725](https://github.com/kravchenski/switchyard/commit/95d7725fe43fda4defbbc13f118e74e8e9d7b24b))
+* **desktop:** refuse network paths and remote file URLs when pasting a logo ([04a2cd4](https://github.com/kravchenski/switchyard/commit/04a2cd41acea2e57927ceb1431b6b76e4302ec42))
+* **desktop:** send keys and tokens only to a gateway that proves its instance key ([6e57f01](https://github.com/kravchenski/switchyard/commit/6e57f0129869303be3f1d755a7c4c6bf8f9532b6))
+* **desktop:** stop an external gateway only after it proves its instance key ([502e97b](https://github.com/kravchenski/switchyard/commit/502e97b61bbd2eea034c8ec15b93a5384ce9defc))
+* **desktop:** verify the gateway before every request that carries a secret ([9fb9d14](https://github.com/kravchenski/switchyard/commit/9fb9d1426a0c77af0b9651e518689bb700b4339c))
+* **gateway:** answer the instance check for loopback callers without the gateway key ([1bbdb06](https://github.com/kravchenski/switchyard/commit/1bbdb06ea3d0bcad557201ad1d6d24186e90e26b))
+* **gateway:** check the peer address in the DeepSeek API and web UI, not only Host ([47b2a88](https://github.com/kravchenski/switchyard/commit/47b2a88dc0e8bb2bc6aa644b035460b60df81261))
+* **gateway:** forward x-api-key auth from /v1/messages to the chat handler ([4b24ec8](https://github.com/kravchenski/switchyard/commit/4b24ec8b272f3e840b6eb8c3ec6eee454b1ff5c2))
+* **gateway:** refuse model API calls from other web pages ([009383a](https://github.com/kravchenski/switchyard/commit/009383ae88ef1263b1f095d9c3dcefa1c4cc9a77))
+* **gateway:** refuse model checks and refreshes sent by web pages ([c3a2b84](https://github.com/kravchenski/switchyard/commit/c3a2b84b158c369436c53f09e080696b36bf4a87))
+* **providers:** keep custom providers away from environment API keys ([f7911df](https://github.com/kravchenski/switchyard/commit/f7911df88f955fc7e999eab435baff4d7e7471a9))
+* **security:** accept the browser bridge only from the extension and refuse gateway calls from other web pages ([018a169](https://github.com/kravchenski/switchyard/commit/018a169ce6fd9ff6be482f7b90ff1c5264c169fa))
+* **security:** keep environment keys from custom providers, check the peer on side servers and prove the gateway to the desktop ([754b4c2](https://github.com/kravchenski/switchyard/commit/754b4c2f65a9b23de023c03fa2720569d1f75e0c))
+
+
+### Tests
+
+* **gateway:** type the server fetch with its peer argument ([dd7f541](https://github.com/kravchenski/switchyard/commit/dd7f5418e7c8c27a056638d0826072f03bc099e4))
+* **providers:** give the custom provider in the flagship test a saved key ([d5a8493](https://github.com/kravchenski/switchyard/commit/d5a8493a28428d3378ce6969d4e97663844de113))
+
+
+### Chores
+
+* **aur:** update switchyard-bin to 3.0.0 ([d3557b7](https://github.com/kravchenski/switchyard/commit/d3557b7233e83f32a5fde63596a410d60dc3280f))
+
 ## [3.0.0](https://github.com/kravchenski/switchyard/compare/v2.22.1...v3.0.0) (2026-12-12)
 
 
