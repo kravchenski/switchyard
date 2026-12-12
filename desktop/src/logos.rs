@@ -60,9 +60,16 @@ pub enum Picture {
     File(PathBuf),
 }
 
+fn without_slash_before_drive(path: &str) -> &str {
+    match path.as_bytes() {
+        [b'/', drive, b':', ..] if drive.is_ascii_alphabetic() => &path[1..],
+        _ => path,
+    }
+}
+
 pub fn picture_path(text: &str) -> Option<PathBuf> {
     let line = text.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with('#'))?;
-    let raw = line.strip_prefix("file://").map(|rest| rest.strip_prefix("localhost").unwrap_or(rest)).unwrap_or(line);
+    let raw = line.strip_prefix("file://").map(|rest| rest.strip_prefix("localhost").unwrap_or(rest)).map(without_slash_before_drive).unwrap_or(line);
     let bytes = raw.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
@@ -222,12 +229,26 @@ mod tests {
 
     #[test]
     fn finds_a_picture_path_in_copied_text() {
-        assert_eq!(picture_path("file:///home/me/My%20Logo.png\r\n"), Some(PathBuf::from("/home/me/My Logo.png")));
-        assert_eq!(picture_path("# comment\nfile://localhost/tmp/a.png"), Some(PathBuf::from("/tmp/a.png")));
-        assert_eq!(picture_path("  /tmp/b.webp  "), Some(PathBuf::from("/tmp/b.webp")));
         assert_eq!(picture_path("relative/c.png"), None);
         assert_eq!(picture_path("https://example.com/d.png"), None);
         assert_eq!(picture_path(""), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_a_unix_picture_path_in_copied_text() {
+        assert_eq!(picture_path("file:///home/me/My%20Logo.png\r\n"), Some(PathBuf::from("/home/me/My Logo.png")));
+        assert_eq!(picture_path("# comment\nfile://localhost/tmp/a.png"), Some(PathBuf::from("/tmp/a.png")));
+        assert_eq!(picture_path("  /tmp/b.webp  "), Some(PathBuf::from("/tmp/b.webp")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn finds_a_windows_picture_path_in_copied_text() {
+        assert_eq!(picture_path("file:///C:/Users/me/My%20Logo.png\r\n"), Some(PathBuf::from("C:/Users/me/My Logo.png")));
+        assert_eq!(picture_path("# comment\nfile://localhost/D:/a.png"), Some(PathBuf::from("D:/a.png")));
+        assert_eq!(picture_path("  C:\\Users\\me\\b.webp  "), Some(PathBuf::from("C:\\Users\\me\\b.webp")));
+        assert_eq!(picture_path("/tmp/b.webp"), None);
     }
 
     #[test]
