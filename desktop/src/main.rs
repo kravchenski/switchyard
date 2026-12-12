@@ -1,5 +1,6 @@
 mod accounts;
 mod assets;
+mod crypto;
 mod gateway;
 mod glyph;
 mod home;
@@ -24,7 +25,7 @@ use gpui_kit::*;
 
 use accounts::{provider_id, Admin, SavedAccount, SecretState};
 use settings::{AutoSettings, DesktopSettings, ThemeChoice};
-use gateway::{check_health, open_in_browser, stop_external, Gateway, GatewayConfig};
+use gateway::{check_health, instance_key_path, open_in_browser, stop_external, Gateway, GatewayConfig, Link};
 use overview::{activity, detail, display_name, needs_sign_in, token_location, Activity, ProviderOverview};
 use status::{check_models, duration_label, fetch_decision, fetch_status, now_ms, read_api_key, refresh_models, relative_time, summarize_requests, Decision, GatewayStatus, ProviderStatus, RequestLog};
 use ui::*;
@@ -190,19 +191,20 @@ impl Shell {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let config = GatewayConfig::from_env();
         let config_root = config.root.clone();
-        let accounts = Admin::new(config.base_url(), read_api_key(&config.root));
-        let base_url = config.base_url();
-        let api_key = read_api_key(&config.root);
+        let link = Link::new(config.base_url(), config.port, read_api_key(&config.root), instance_key_path(&config.root));
+        let accounts = Admin::new(link.clone());
         cx.spawn(async move |this, cx| {
             let mut polls = 0u32;
             loop {
-                let url = base_url.clone();
-                let key = api_key.clone();
+                let link = link.clone();
                 let (healthy, status) = cx
                     .background_executor()
                     .spawn(async move {
-                        let healthy = check_health(&url).is_ok();
-                        (healthy, healthy.then(|| fetch_status(&url, key.as_deref())))
+                        let healthy = check_health(&link.base_url).is_ok();
+                        if !healthy {
+                            link.forget_trust();
+                        }
+                        (healthy, healthy.then(|| fetch_status(&link)))
                     })
                     .await;
                 polls += 1;
@@ -325,6 +327,7 @@ impl Shell {
     }
 
     fn toggle_gateway(&mut self, cx: &mut Context<Self>) {
+        self.accounts.link.forget_trust();
         if self.gateway.is_running() {
             self.gateway.stop();
             self.health = Health::Stopped;
@@ -418,8 +421,7 @@ impl Shell {
 
     fn run_command_then(&mut self, cx: &mut Context<Self>, command: impl FnOnce(Admin) -> Result<String, String> + Send + 'static, reload_models: bool, check: Option<String>) {
         let cli = self.accounts.clone();
-        let base_url = self.gateway.config.base_url();
-        let gateway_key = read_api_key(&self.gateway.config.root);
+        let link = self.gateway_link();
         let online = self.health == Health::Online;
         self.busy = true;
         self.message = None;
@@ -429,14 +431,14 @@ impl Shell {
                 .spawn(async move {
                     let result = command(cli);
                     let result = match (&result, reload_models && online) {
-                        (Ok(output), true) => match refresh_models(&base_url, gateway_key.as_deref()) {
+                        (Ok(output), true) => match refresh_models(&link) {
                             Ok(count) => Ok(format!("Models reloaded: {count} available.\n{}", output.trim_end())),
                             Err(error) => Ok(format!("Saved, but the models could not be reloaded yet: {error}\n{}", output.trim_end())),
                         },
                         _ => result,
                     };
                     match (result, check.filter(|_| online)) {
-                        (Ok(output), Some(provider)) => match check_models(&base_url, gateway_key.as_deref(), &provider) {
+                        (Ok(output), Some(provider)) => match check_models(&link, &provider) {
                             Ok(summary) => Ok(format!("{}\n{summary}", output.trim_end())),
                             Err(error) => Err(format!("{}\nModel check failed: {error}", output.trim_end())),
                         },
@@ -455,6 +457,12 @@ impl Shell {
             });
         })
         .detach();
+    }
+
+    fn gateway_link(&self) -> Link {
+        let mut link = self.accounts.link.clone();
+        link.api_key = read_api_key(&self.gateway.config.root);
+        link
     }
 
     fn external(&self) -> bool {
@@ -559,10 +567,9 @@ impl Shell {
             self.request_decision = Some(Err("Routing details aren't available for this request.".into()));
             return;
         };
-        let base_url = self.gateway.config.base_url();
-        let api_key = read_api_key(&self.gateway.config.root);
+        let link = self.gateway_link();
         cx.spawn(async move |this, cx| {
-            let result = cx.background_executor().spawn(async move { fetch_decision(&base_url, api_key.as_deref(), id) }).await;
+            let result = cx.background_executor().spawn(async move { fetch_decision(&link, id) }).await;
             let _ = this.update(cx, |shell, cx| {
                 if shell.open_request.as_ref() == Some(&key) {
                     shell.request_decision = Some(result);

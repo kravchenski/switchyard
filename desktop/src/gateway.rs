@@ -1,6 +1,8 @@
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -246,6 +248,122 @@ pub fn open_in_browser(url: &str) -> Result<(), String> {
         .map_err(|error| format!("Could not open {url}: {error}"))
 }
 
+pub const INSTANCE_KEY_FILE: &str = "instance.key";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Platform {
+    Linux,
+    MacOs,
+    Windows,
+}
+
+impl Platform {
+    pub fn current() -> Self {
+        if cfg!(windows) {
+            Platform::Windows
+        } else if cfg!(target_os = "macos") {
+            Platform::MacOs
+        } else {
+            Platform::Linux
+        }
+    }
+}
+
+pub fn instance_key_path_for(platform: Platform, gateway_root: &Path, env: impl Fn(&str) -> Option<String>, os_home: Option<PathBuf>) -> Option<PathBuf> {
+    let non_empty = |name: &str| env(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+    if let Some(secret) = non_empty("ACCOUNTS_SECRET_FILE") {
+        let secret = gateway_root.join(secret);
+        return Some(secret.parent().unwrap_or(gateway_root).join(INSTANCE_KEY_FILE));
+    }
+    let home = non_empty("HOME").or_else(|| non_empty("USERPROFILE")).or(os_home);
+    let dir = match platform {
+        Platform::Linux => non_empty("XDG_CONFIG_HOME").or_else(|| home.map(|home| home.join(".config")))?.join("free-ai-gateway"),
+        Platform::MacOs => home?.join("Library").join("Application Support").join(APP_DIR),
+        Platform::Windows => non_empty("APPDATA").or_else(|| home.map(|home| home.join("AppData").join("Roaming")))?.join(APP_DIR),
+    };
+    Some(dir.join(INSTANCE_KEY_FILE))
+}
+
+pub fn instance_key_path(gateway_root: &Path) -> Option<PathBuf> {
+    let dotenv = fs::read_to_string(gateway_root.join(".env")).unwrap_or_default();
+    let env = |name: &str| crate::status::setting_from(name, std::env::var(name).ok(), &dotenv);
+    instance_key_path_for(Platform::current(), gateway_root, env, std::env::home_dir())
+}
+
+fn read_instance_key(key_path: &Path) -> Result<Vec<u8>, String> {
+    let text = fs::read_to_string(key_path).map_err(|error| format!("Could not read the gateway instance key: {error}"))?;
+    let text = text.trim();
+    crate::crypto::from_hex(text)
+        .filter(|key| key.len() == 32)
+        .ok_or_else(|| "The gateway instance key is not 64 hex characters".to_string())
+}
+
+#[derive(serde::Deserialize)]
+struct InstanceProof {
+    proof: String,
+}
+
+pub fn verify_gateway(base_url: &str, key_path: &Path) -> Result<(), String> {
+    let key = read_instance_key(key_path)?;
+    let challenge = crate::crypto::random_bytes::<32>()?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(2)))
+        .build()
+        .into();
+    let answer: InstanceProof = agent
+        .get(format!("{base_url}/v1/gateway/instance?challenge={}", crate::crypto::to_hex(&challenge)))
+        .call()
+        .map_err(|error| error.to_string())?
+        .body_mut()
+        .read_json()
+        .map_err(|error| error.to_string())?;
+    let expected = crate::crypto::hmac_sha256(&key, &challenge);
+    let proof = crate::crypto::from_hex(&answer.proof).unwrap_or_default();
+    if crate::crypto::same_bytes(&proof, &expected) { Ok(()) } else { Err("The gateway did not prove it is this Switchyard".into()) }
+}
+
+#[derive(Clone, Debug)]
+pub struct Link {
+    pub base_url: String,
+    pub api_key: Option<String>,
+    port: u16,
+    key_path: Option<PathBuf>,
+    verified: Arc<AtomicBool>,
+}
+
+impl Link {
+    pub fn new(base_url: String, port: u16, api_key: Option<String>, key_path: Option<PathBuf>) -> Self {
+        Self { base_url, api_key, port, key_path, verified: Arc::new(AtomicBool::new(false)) }
+    }
+
+    pub fn ensure_trusted(&self) -> Result<(), String> {
+        if self.verified.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        check_health(&self.base_url).map_err(|_| "The gateway is not running. Start it first.".to_string())?;
+        let proved = self.key_path.as_deref().is_some_and(|path| verify_gateway(&self.base_url, path).is_ok());
+        if !proved {
+            return Err(format!("Another program is answering on port {}; Switchyard did not send your keys", self.port));
+        }
+        self.verified.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    pub fn forget_trust(&self) {
+        self.verified.store(false, Ordering::Release);
+    }
+
+    pub fn authorize<B>(&self, request: ureq::RequestBuilder<B>) -> Result<ureq::RequestBuilder<B>, String> {
+        match &self.api_key {
+            Some(key) => {
+                self.ensure_trusted()?;
+                Ok(request.header("authorization", format!("Bearer {key}")))
+            }
+            None => Ok(request),
+        }
+    }
+}
+
 pub fn check_health(base_url: &str) -> Result<(), String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(2)))
@@ -460,5 +578,176 @@ mod tests {
     fn reports_unreachable_gateways() {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         assert!(check_health(&format!("http://127.0.0.1:{port}")).is_err());
+    }
+
+    fn lookup(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string())
+    }
+
+    #[test]
+    fn finds_the_instance_key_next_to_the_accounts_secret() {
+        let root = Path::new("/gateway");
+        let path = |pairs: &'static [(&'static str, &'static str)]| instance_key_path_for(Platform::Linux, root, lookup(pairs), None);
+        assert_eq!(path(&[("ACCOUNTS_SECRET_FILE", "/vault/secret.key"), ("HOME", "/home/me")]), Some(PathBuf::from("/vault/instance.key")));
+        assert_eq!(path(&[("ACCOUNTS_SECRET_FILE", "data/secret.key")]), Some(PathBuf::from("/gateway/data/instance.key")));
+        assert_eq!(path(&[("ACCOUNTS_SECRET_FILE", "secret.key")]), Some(PathBuf::from("/gateway/instance.key")));
+        assert_eq!(path(&[("ACCOUNTS_SECRET_FILE", ""), ("HOME", "/home/me")]), Some(PathBuf::from("/home/me/.config/free-ai-gateway/instance.key")));
+    }
+
+    #[test]
+    fn finds_the_instance_key_in_the_linux_config_directory() {
+        let root = Path::new("/gateway");
+        let path = |pairs: &'static [(&'static str, &'static str)], os_home: Option<PathBuf>| instance_key_path_for(Platform::Linux, root, lookup(pairs), os_home);
+        assert_eq!(path(&[("HOME", "/home/me")], None), Some(PathBuf::from("/home/me/.config/free-ai-gateway/instance.key")));
+        assert_eq!(path(&[("HOME", "/home/me"), ("XDG_CONFIG_HOME", "/cfg")], None), Some(PathBuf::from("/cfg/free-ai-gateway/instance.key")));
+        assert_eq!(path(&[("USERPROFILE", "/profile")], None), Some(PathBuf::from("/profile/.config/free-ai-gateway/instance.key")));
+        assert_eq!(path(&[], Some(PathBuf::from("/os-home"))), Some(PathBuf::from("/os-home/.config/free-ai-gateway/instance.key")));
+        assert_eq!(path(&[], None), None);
+    }
+
+    #[test]
+    fn finds_the_instance_key_in_the_macos_application_support_directory() {
+        let path = instance_key_path_for(Platform::MacOs, Path::new("/gateway"), lookup(&[("HOME", "/Users/me"), ("XDG_CONFIG_HOME", "/cfg")]), None);
+        assert_eq!(path, Some(PathBuf::from("/Users/me/Library/Application Support/Free AI Gateway/instance.key")));
+        assert_eq!(instance_key_path_for(Platform::MacOs, Path::new("/gateway"), lookup(&[]), None), None);
+    }
+
+    #[test]
+    fn finds_the_instance_key_in_the_windows_roaming_directory() {
+        let root = Path::new("/gateway");
+        let roaming = instance_key_path_for(Platform::Windows, root, lookup(&[("APPDATA", "/roaming"), ("USERPROFILE", "/profile")]), None);
+        assert_eq!(roaming, Some(PathBuf::from("/roaming").join("Free AI Gateway").join("instance.key")));
+        let profile = instance_key_path_for(Platform::Windows, root, lookup(&[("USERPROFILE", "/profile")]), None);
+        assert_eq!(profile, Some(PathBuf::from("/profile").join("AppData").join("Roaming").join("Free AI Gateway").join("instance.key")));
+    }
+
+    #[test]
+    fn trusts_a_gateway_that_proves_the_instance_key() {
+        let key = [7u8; 32];
+        let (port, _) = fake::gateway(key);
+        let path = fake::key_file("good", &key);
+        assert_eq!(verify_gateway(&format!("http://127.0.0.1:{port}"), &path), Ok(()));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn refuses_a_gateway_that_does_not_know_the_instance_key() {
+        let (port, _) = fake::gateway([1u8; 32]);
+        let path = fake::key_file("other", &[2u8; 32]);
+        let base = format!("http://127.0.0.1:{port}");
+        assert!(verify_gateway(&base, &path).is_err());
+        assert!(verify_gateway(&base, &path.with_extension("missing")).is_err());
+        std::fs::write(&path, "not-hex").unwrap();
+        assert!(verify_gateway(&base, &path).is_err());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn sends_no_gateway_key_to_an_impostor() {
+        let (port, seen) = fake::gateway([4u8; 32]);
+        let path = fake::key_file("impostor", &[3u8; 32]);
+        let link = Link::new(format!("http://127.0.0.1:{port}"), port, Some("gateway-secret".into()), Some(path.clone()));
+        let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
+        let refused = link.authorize(agent.get(format!("{}/v1/gateway/status", link.base_url)));
+        assert_eq!(refused.err(), Some(format!("Another program is answering on port {port}; Switchyard did not send your keys")));
+        let unknown = Link::new(format!("http://127.0.0.1:{port}"), port, Some("gateway-secret".into()), None);
+        assert!(unknown.ensure_trusted().is_err());
+        assert!(seen.lock().unwrap().iter().all(|request| !request.contains("gateway-secret")));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn verifies_the_gateway_once_until_it_restarts() {
+        let key = [5u8; 32];
+        let (port, seen) = fake::gateway(key);
+        let path = fake::key_file("trusted", &key);
+        let link = Link::new(format!("http://127.0.0.1:{port}"), port, Some("gateway-secret".into()), Some(path.clone()));
+        let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
+        let status = format!("{}/v1/gateway/status", link.base_url);
+        let proofs = || seen.lock().unwrap().iter().filter(|request| request.contains("/v1/gateway/instance")).count();
+        link.authorize(agent.get(&status)).unwrap().call().unwrap();
+        link.clone().authorize(agent.get(&status)).unwrap().call().unwrap();
+        assert_eq!(proofs(), 1);
+        assert!(seen.lock().unwrap().iter().any(|request| request.contains("Bearer gateway-secret")));
+        link.forget_trust();
+        link.authorize(agent.get(&status)).unwrap().call().unwrap();
+        assert_eq!(proofs(), 2);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn says_the_gateway_is_down_instead_of_blaming_an_impostor() {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let link = Link::new(format!("http://127.0.0.1:{port}"), port, Some("gateway-secret".into()), None);
+        assert_eq!(link.ensure_trusted(), Err("The gateway is not running. Start it first.".into()));
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod fake {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    use crate::crypto::{from_hex, hmac_sha256, to_hex};
+
+    fn content_length(head: &str) -> usize {
+        head.lines()
+            .find_map(|line| {
+                let lower = line.to_ascii_lowercase();
+                lower.strip_prefix("content-length:").and_then(|value| value.trim().parse::<usize>().ok())
+            })
+            .unwrap_or(0)
+    }
+
+    fn read_request(stream: &mut TcpStream) -> String {
+        let mut data = Vec::new();
+        let mut buffer = [0u8; 4096];
+        while let Ok(count) = stream.read(&mut buffer) {
+            if count == 0 {
+                break;
+            }
+            data.extend_from_slice(&buffer[..count]);
+            let text = String::from_utf8_lossy(&data).into_owned();
+            if let Some(end) = text.find("\r\n\r\n") {
+                if text.len() >= end + 4 + content_length(&text[..end]) {
+                    break;
+                }
+            }
+        }
+        String::from_utf8_lossy(&data).into_owned()
+    }
+
+    fn answer(key: &[u8; 32], request: &str) -> String {
+        let target = request.split_whitespace().nth(1).unwrap_or("");
+        match target.strip_prefix("/v1/gateway/instance?challenge=") {
+            Some(challenge) => format!(r#"{{"proof":"{}"}}"#, to_hex(&hmac_sha256(key, &from_hex(challenge).unwrap_or_default()))),
+            None => r#"{"status":"ok","models":3}"#.to_string(),
+        }
+    }
+
+    pub fn gateway(key: [u8; 32]) -> (u16, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let request = read_request(&mut stream);
+                let body = answer(&key, &request);
+                log.lock().unwrap().push(request);
+                let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        (port, seen)
+    }
+
+    pub fn key_file(name: &str, key: &[u8; 32]) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("switchyard-instance-{name}-{}.key", std::process::id()));
+        std::fs::write(&path, format!("{}\n", to_hex(key))).unwrap();
+        path
     }
 }

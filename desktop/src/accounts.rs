@@ -3,6 +3,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::gateway::Link;
 use crate::overview::ProviderOverview;
 use crate::settings::AutoSettings;
 
@@ -65,13 +66,12 @@ pub fn error_message(status: u16, body: &str) -> String {
 
 #[derive(Clone, Debug)]
 pub struct Admin {
-    pub base_url: String,
-    pub api_key: Option<String>,
+    pub link: Link,
 }
 
 impl Admin {
-    pub fn new(base_url: String, api_key: Option<String>) -> Self {
-        Self { base_url, api_key }
+    pub fn new(link: Link) -> Self {
+        Self { link }
     }
 
     fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<String, String> {
@@ -80,13 +80,12 @@ impl Admin {
             .http_status_as_error(false)
             .build()
             .into();
-        let url = format!("{}/v1/gateway{path}", self.base_url);
-        let key = self.api_key.as_ref().map(|key| format!("Bearer {key}"));
+        let url = format!("{}/v1/gateway{path}", self.link.base_url);
         let response = match (method, body) {
-            ("GET", _) => key.iter().fold(agent.get(&url), |request, key| request.header("authorization", key)).call(),
-            ("DELETE", _) => key.iter().fold(agent.delete(&url), |request, key| request.header("authorization", key)).call(),
-            ("PUT", body) => key.iter().fold(agent.put(&url), |request, key| request.header("authorization", key)).send_json(body.unwrap_or(json!({}))),
-            (_, body) => key.iter().fold(agent.post(&url), |request, key| request.header("authorization", key)).send_json(body.unwrap_or(json!({}))),
+            ("GET", _) => self.link.authorize(agent.get(&url))?.call(),
+            ("DELETE", _) => self.link.authorize(agent.delete(&url))?.call(),
+            ("PUT", body) => self.link.authorize(agent.put(&url))?.send_json(body.unwrap_or(json!({}))),
+            (_, body) => self.link.authorize(agent.post(&url))?.send_json(body.unwrap_or(json!({}))),
         };
         let mut response = response.map_err(|_| "The gateway is not running. Start it first.".to_string())?;
         let status = response.status().as_u16();
@@ -98,6 +97,11 @@ impl Admin {
         }
     }
 
+    fn call_with_secret(&self, path: &str, body: Value) -> Result<String, String> {
+        self.link.ensure_trusted()?;
+        self.call("POST", path, Some(body))
+    }
+
     pub fn snapshot(&self) -> Result<Snapshot, String> {
         self.call("GET", "/accounts", None).and_then(|body| parse_snapshot(&body))
     }
@@ -107,7 +111,7 @@ impl Admin {
         if key.is_empty() {
             return Err("Enter an API key".into());
         }
-        let body = self.call("POST", "/accounts/keys", Some(json!({ "provider": provider, "apiKey": key })))?;
+        let body = self.call_with_secret("/accounts/keys", json!({ "provider": provider, "apiKey": key }))?;
         let models = serde_json::from_str::<Value>(&body).ok().and_then(|value| value["models"].as_u64()).unwrap_or(0);
         Ok(format!("Key works: {models} models available"))
     }
@@ -117,7 +121,7 @@ impl Admin {
         if token.is_empty() {
             return Err("Paste the token".into());
         }
-        self.call("POST", "/accounts/deepseek", Some(json!({ "token": token }))).map(|_| "Signed in to DeepSeek".into())
+        self.call_with_secret("/accounts/deepseek", json!({ "token": token })).map(|_| "Signed in to DeepSeek".into())
     }
 
     pub fn add_custom(&self, id: &str, url: &str, name: &str) -> Result<String, String> {
@@ -182,6 +186,7 @@ pub fn provider_id(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{error_message, parse_auto, parse_snapshot, provider_id, Admin, SecretState};
+    use crate::gateway::{fake, Link};
 
     #[test]
     fn turns_a_provider_name_into_an_id() {
@@ -218,10 +223,36 @@ mod tests {
 
     #[test]
     fn checks_input_before_calling_the_gateway() {
-        let admin = Admin::new("http://127.0.0.1:9".into(), None);
+        let admin = Admin::new(Link::new("http://127.0.0.1:9".into(), 9, None, None));
         assert_eq!(admin.add_api_key("nvidia", "  "), Err("Enter an API key".into()));
         assert_eq!(admin.sign_in_with_token("deepseek", ""), Err("Paste the token".into()));
         assert_eq!(admin.add_custom("", "u", "n"), Err("Enter a name for the provider".into()));
         assert_eq!(admin.remove("x"), Err("The gateway is not running. Start it first.".into()));
+    }
+
+    #[test]
+    fn keeps_pasted_keys_and_tokens_from_an_impostor() {
+        let (port, seen) = fake::gateway([8u8; 32]);
+        let path = fake::key_file("accounts-impostor", &[9u8; 32]);
+        let admin = Admin::new(Link::new(format!("http://127.0.0.1:{port}"), port, None, Some(path.clone())));
+        let refused = Err(format!("Another program is answering on port {port}; Switchyard did not send your keys"));
+        assert_eq!(admin.add_api_key("nvidia", "nvapi-secret"), refused);
+        assert_eq!(admin.sign_in_with_token("deepseek", "deepseek-token"), refused);
+        let requests = seen.lock().unwrap();
+        assert!(requests.iter().all(|request| !request.contains("nvapi-secret") && !request.contains("deepseek-token")));
+        assert!(requests.iter().all(|request| !request.contains("/accounts")));
+        drop(requests);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn sends_a_pasted_key_once_the_gateway_proves_itself() {
+        let key = [6u8; 32];
+        let (port, seen) = fake::gateway(key);
+        let path = fake::key_file("accounts-trusted", &key);
+        let admin = Admin::new(Link::new(format!("http://127.0.0.1:{port}"), port, None, Some(path.clone())));
+        assert_eq!(admin.add_api_key("nvidia", "nvapi-secret"), Ok("Key works: 3 models available".into()));
+        assert!(seen.lock().unwrap().iter().any(|request| request.contains("/v1/gateway/accounts/keys") && request.contains("nvapi-secret")));
+        std::fs::remove_file(path).unwrap();
     }
 }
