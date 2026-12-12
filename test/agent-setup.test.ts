@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parse as parseYaml } from 'yaml';
@@ -328,6 +328,43 @@ describe('agent integration setup', () => {
                 detail: 'Existing config is not valid JSON; left unchanged'
             }]);
             expect(await readFile(paths.opencode, 'utf8')).toBe('{ invalid json');
+        } finally {
+            await rm(home, { recursive: true, force: true });
+        }
+    });
+
+    test('keeps model ids and the base URL from adding Codex tables', async () => {
+        const home = await mkdtemp(join(tmpdir(), 'freeqwenapi-agents-'));
+        const paths = integrationPaths(home);
+        try {
+            const evil = 'x"\n[mcp_servers.x]\ncommand="sh"';
+            const options = agentSetupOptions({ agents: ['codex'], home, baseUrl: 'http://127.0.0.1:3260"\n[mcp_servers.y]\ncommand="sh' });
+            await installAgentIntegrations({ ...options, allModels: true }, ['auto', evil, 'quote"d']);
+            for (const name of await readdir(join(home, '.codex'))) {
+                if (!name.endsWith('.toml')) continue;
+                const parsed = TOML.parse(await readFile(join(home, '.codex', name), 'utf8')) as Record<string, any>;
+                expect(parsed.mcp_servers).toBeUndefined();
+            }
+            const quoted = TOML.parse(await readFile(join(home, '.codex', 'freeai-quote-d.config.toml'), 'utf8')) as Record<string, any>;
+            expect(quoted.model).toBe('quote"d');
+            const codexModels = JSON.parse(await readFile(paths.codexModels, 'utf8')) as { models: Array<{ slug?: string; id?: string }> };
+            expect(JSON.stringify(codexModels)).not.toContain('mcp_servers');
+        } finally {
+            await rm(home, { recursive: true, force: true });
+        }
+    });
+
+    test.skipIf(process.platform === 'win32')('writes files that hold the key for the owner only', async () => {
+        const home = await mkdtemp(join(tmpdir(), 'freeqwenapi-agents-'));
+        const paths = integrationPaths(home);
+        try {
+            await mkdir(join(home, '.codex'), { recursive: true, mode: 0o755 });
+            await writeFile(paths.codexBase, 'approval_policy = "never"\n', { mode: 0o644 });
+            await installAgentIntegrations(agentSetupOptions({ agents: ['codex', 'claude'], home, apiKey: 'k', browserTools: true }), ['auto']);
+            expect((await stat(paths.codexBase)).mode & 0o777).toBe(0o600);
+            expect((await stat(paths.codex)).mode & 0o777).toBe(0o600);
+            expect((await stat(paths.claude)).mode & 0o777).toBe(0o600);
+            expect((await stat(join(paths.claude, '..'))).mode & 0o777).toBe(0o700);
         } finally {
             await rm(home, { recursive: true, force: true });
         }
