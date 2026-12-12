@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import { ensureInstanceKey, instanceKeyFile, instanceProof } from '../src/gateway/instance.ts';
 
-let app: { fetch: (request: Request) => Response | Promise<Response> };
+let app: { fetch: (request: Request, env?: unknown) => Response | Promise<Response> };
 let key = '';
 const dir = mkdtempSync(join(tmpdir(), 'gateway-instance-'));
 const previousSecretFile = process.env.ACCOUNTS_SECRET_FILE;
@@ -73,8 +73,8 @@ describe('gateway instance key', () => {
         const url = `http://127.0.0.1/v1/gateway/instance?challenge=${'1a'.repeat(32)}`;
         const peer = (address: string) => ({ requestIP: () => ({ address }) });
 
-        expect((await app.fetch(new Request(url), peer('127.0.0.1') as never)).status).toBe(200);
-        expect((await app.fetch(new Request(url), peer('203.0.113.9') as never)).status).toBe(401);
-        expect((await app.fetch(new Request(url, { headers: { origin: 'http://localhost:5173' } }), peer('127.0.0.1') as never)).status).toBe(401);
+        expect((await app.fetch(new Request(url), peer('127.0.0.1'))).status).toBe(200);
+        expect((await app.fetch(new Request(url), peer('203.0.113.9'))).status).toBe(401);
+        expect((await app.fetch(new Request(url, { headers: { origin: 'http://localhost:5173' } }), peer('127.0.0.1'))).status).toBe(401);
     });
 });
