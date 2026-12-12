@@ -1,8 +1,6 @@
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -336,29 +334,20 @@ pub struct Link {
     pub api_key: Option<String>,
     port: u16,
     key_path: Option<PathBuf>,
-    verified: Arc<AtomicBool>,
 }
 
 impl Link {
     pub fn new(base_url: String, port: u16, api_key: Option<String>, key_path: Option<PathBuf>) -> Self {
-        Self { base_url, api_key, port, key_path, verified: Arc::new(AtomicBool::new(false)) }
+        Self { base_url, api_key, port, key_path }
     }
 
     pub fn ensure_trusted(&self) -> Result<(), String> {
-        if self.verified.load(Ordering::Acquire) {
-            return Ok(());
-        }
         check_health(&self.base_url).map_err(|_| "The gateway is not running. Start it first.".to_string())?;
         let proved = self.key_path.as_deref().is_some_and(|path| verify_gateway(&self.base_url, path).is_ok());
         if !proved {
             return Err(format!("Another program is answering on port {}; Switchyard did not send your keys", self.port));
         }
-        self.verified.store(true, Ordering::Release);
         Ok(())
-    }
-
-    pub fn forget_trust(&self) {
-        self.verified.store(false, Ordering::Release);
     }
 
     pub fn authorize<B>(&self, request: ureq::RequestBuilder<B>) -> Result<ureq::RequestBuilder<B>, String> {
@@ -665,21 +654,20 @@ mod tests {
     }
 
     #[test]
-    fn verifies_the_gateway_once_until_it_restarts() {
+    fn checks_the_gateway_before_every_request_that_carries_the_key() {
         let key = [5u8; 32];
-        let (port, seen) = fake::gateway(key);
-        let path = fake::key_file("trusted", &key);
+        let (port, seen) = fake::gateway_replaced_after(key, 1);
+        let path = fake::key_file("replaced", &key);
         let link = Link::new(format!("http://127.0.0.1:{port}"), port, Some("gateway-secret".into()), Some(path.clone()));
         let agent: ureq::Agent = ureq::Agent::config_builder().build().into();
         let status = format!("{}/v1/gateway/status", link.base_url);
-        let proofs = || seen.lock().unwrap().iter().filter(|request| request.contains("/v1/gateway/instance")).count();
         link.authorize(agent.get(&status)).unwrap().call().unwrap();
-        link.clone().authorize(agent.get(&status)).unwrap().call().unwrap();
-        assert_eq!(proofs(), 1);
-        assert!(seen.lock().unwrap().iter().any(|request| request.contains("Bearer gateway-secret")));
-        link.forget_trust();
-        link.authorize(agent.get(&status)).unwrap().call().unwrap();
-        assert_eq!(proofs(), 2);
+        let sent = || seen.lock().unwrap().iter().filter(|request| request.contains("Bearer gateway-secret")).count();
+        assert_eq!(sent(), 1);
+        let refused = link.authorize(agent.get(&status));
+        assert_eq!(refused.err(), Some(format!("Another program is answering on port {port}; Switchyard did not send your keys")));
+        assert_eq!(sent(), 1);
+        assert_eq!(seen.lock().unwrap().iter().filter(|request| request.contains("/v1/gateway/instance")).count(), 2);
         std::fs::remove_file(path).unwrap();
     }
 
@@ -766,19 +754,31 @@ pub(crate) mod fake {
     }
 
     pub fn gateway(key: [u8; 32]) -> (u16, Arc<Mutex<Vec<String>>>) {
-        gateway_with_pid(key, None)
+        serve(key, None, usize::MAX)
     }
 
     pub fn gateway_with_pid(key: [u8; 32], pid: Option<u32>) -> (u16, Arc<Mutex<Vec<String>>>) {
+        serve(key, pid, usize::MAX)
+    }
+
+    pub fn gateway_replaced_after(key: [u8; 32], honest_proofs: usize) -> (u16, Arc<Mutex<Vec<String>>>) {
+        serve(key, None, honest_proofs)
+    }
+
+    fn serve(key: [u8; 32], pid: Option<u32>, honest_proofs: usize) -> (u16, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&seen);
         std::thread::spawn(move || {
+            let mut proofs = 0usize;
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { continue };
                 let request = read_request(&mut stream);
-                let body = answer(&key, pid, &request);
+                let instance = request.contains("/v1/gateway/instance?");
+                let signer = if instance && proofs >= honest_proofs { [0xffu8; 32] } else { key };
+                proofs += usize::from(instance);
+                let body = answer(&signer, pid, &request);
                 log.lock().unwrap().push(request);
                 let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
                 let _ = stream.write_all(response.as_bytes());

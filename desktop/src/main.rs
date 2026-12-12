@@ -201,9 +201,6 @@ impl Shell {
                     .background_executor()
                     .spawn(async move {
                         let healthy = check_health(&link.base_url).is_ok();
-                        if !healthy {
-                            link.forget_trust();
-                        }
                         (healthy, healthy.then(|| fetch_status(&link)))
                     })
                     .await;
@@ -327,7 +324,6 @@ impl Shell {
     }
 
     fn toggle_gateway(&mut self, cx: &mut Context<Self>) {
-        self.accounts.link.forget_trust();
         if self.gateway.is_running() {
             self.gateway.stop();
             self.health = Health::Stopped;
