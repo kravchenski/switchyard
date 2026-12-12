@@ -21,14 +21,16 @@ import { DecisionLog } from '../core/router/decisions.ts';
 import { compactToolResults } from '../core/agents/compact.ts';
 import { restoreShellCalls, rewriteShellCalls, rtkRewriter, type RtkRewrite } from '../core/agents/rtk.ts';
 import { TOOL_SELECTION_THRESHOLD, ToolSelector } from '../core/agents/tools.ts';
+import { AGENT_BEHAVIOR } from '../core/agents/behavior.ts';
 import { decide, readDecisionRequest, type DecisionAnswer, type DecisionRequest } from '../core/decisions/engine.ts';
+import { decisionBudget, DecisionCompletion } from '../core/decisions/completion.ts';
 import { rankModels } from '../core/models/stats.ts';
-import { modelStrength } from '../core/models/strength.ts';
 import type { ImageProvider } from '../core/images/images.ts';
 import { generateImages, listImageModels } from '../api/images.ts';
 import { createCloudflareImages } from '../providers/images/cloudflare.ts';
 import { createPollinationsImages } from '../providers/images/pollinations.ts';
 import { collectChunks, ToolCallAssembler } from '../core/streaming/sse.ts';
+import { hasImplicitThinking } from '../core/streaming/reasoning.ts';
 import { ProviderError, toHttpError } from '../core/providers/errors.ts';
 import { buildAgentChain, buildAutoChain } from '../core/router/auto-chain.ts';
 import { GatewaySettings } from '../core/settings/gateway-settings.ts';
@@ -345,7 +347,7 @@ function announcesAction(content: string, tools: Array<Record<string, any>> | nu
     if (!text || /let me know/i.test(text.slice(-200)) || parseToolCallJson(text, tools)) return false;
     if (text.length < 400 && ANNOUNCEMENT.test(text)) return true;
     const last = text.split(/\n+|(?<=[.!?])\s+/).map(sentence => sentence.trim()).filter(Boolean).at(-1) ?? '';
-    return last.endsWith(':') && ANNOUNCEMENT.test(last);
+    return ANNOUNCEMENT.test(last) && (last.endsWith(':') || /\b(?:write|read|edit|create|run|check|inspect|fix|implement|test)\b/i.test(last));
 }
 
 function buildToolCallResponse(toolCalls: Array<Record<string, any>>) {
@@ -400,6 +402,7 @@ function streamChunk(
 }
 
 const TOOL_BLOCK_PATTERNS = [
+    /^[ \t]*\[[\w.-]+(?:\(|\s+\w+=)/m,
     /\{\s*"(?:tool_calls|tool_call|function_call|name|tool|function)"\s*:/,
     /<[\uff5c|]+\s*DSML/,
     /<function=/i,
@@ -428,7 +431,8 @@ const TRANSCRIPT_PREFIXES = ['Assistant tool calls:', 'Tool calls:', '<b>Tool ca
 function toolBlockHoldLength(text: string) {
     const trimmed = text.replace(/\s+$/, '');
     const trailing = text.length - trimmed.length;
-    let hold = 0;
+    const pythonic = /(?:^|\n)[ \t]*\[[\w.-]*(?:\s+[\w-]*)?$/.exec(trimmed);
+    let hold = pythonic ? pythonic[0].length + trailing : 0;
     for (const prefix of TOOL_BLOCK_PREFIXES) {
         const max = Math.min(prefix.length, trimmed.length);
         for (let length = max; length > hold - trailing; length--) {
@@ -503,7 +507,6 @@ function handleProviderStream(
         let content = '';
         let reasoning = '';
         let sentContent = 0;
-        let sentReasoning = 0;
         const assembler = new ToolCallAssembler();
         for await (const chunk of first.chunks) {
             if (chunk.type === 'tool_call') {
@@ -521,18 +524,14 @@ function handleProviderStream(
                 send({ content: content.slice(sentContent, safe) });
                 sentContent = safe;
             }
-            if (reasoning.length > sentReasoning) {
-                send({ reasoning_content: reasoning.slice(sentReasoning) });
-                sentReasoning = reasoning.length;
-            }
+            // Coding clients need actions and results, not private reasoning.
         }
         let nativeCalls = assembler.result();
 
         const nudge = captureToolCalls && !nativeCalls.length ? nudgeFor(content, combinedTools) : undefined;
-        if (nudge && (sentContent === 0 || nudge === TOOL_FORMAT_NUDGE)) {
+        if (nudge) {
             ({ content, reasoning, toolCalls: nativeCalls } = await collectChunks((await retry(nudge)).chunks));
             sentContent = 0;
-            sentReasoning = 0;
         }
         if (captureToolCalls) content = stripRejectedToolCalls(content);
 
@@ -546,7 +545,6 @@ function handleProviderStream(
             }
             send({}, 'tool_calls');
         } else {
-            if (captureToolCalls && reasoning.slice(sentReasoning)) send({ reasoning_content: reasoning.slice(sentReasoning) });
             if (captureToolCalls && content) {
                 const tail = conversationalText || content.slice(sentContent);
                 if (tail) send({ content: tail });
@@ -880,6 +878,7 @@ app.post('/api/chat/completions', async (c) => {
         const id = `chatcmpl-${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`;
         const created = Math.floor(Date.now() / 1000);
         const captureToolCalls = Array.isArray(combinedTools) && combinedTools.length > 0;
+        const nativeMessages = captureToolCalls ? [{ role: 'system', content: AGENT_BEHAVIOR }, ...agentMessages] : agentMessages;
 
         const startedAt = Date.now();
         const routeModel = chainFor(model, { images: collectImageUrls(messages).length > 0, tools: captureToolCalls }, chain => router.autoChain(chain).length > 0);
@@ -895,7 +894,7 @@ app.post('/api/chat/completions', async (c) => {
         const requestFor = (route: Route, nudge?: ChatMessage): ChatRequest => {
             const capabilities = route.provider.capabilities(route.model);
             const native = captureToolCalls && capabilities.nativeTools;
-            const sent = native ? agentMessages : upstreamMessages;
+            const sent = native ? nativeMessages : upstreamMessages;
             const base = routeModel === VISION_MODEL && !capabilities.vision ? stripImages(sent, false) : sent;
             return {
                 model: route.model,
@@ -958,7 +957,7 @@ app.post('/api/chat/completions', async (c) => {
                 index: 0,
                 message: toolCalls?.length
                     ? { role: 'assistant', content: null, tool_calls: buildToolCallResponse(toolCalls) }
-                    : { role: 'assistant', content: conversationalText || replyText, reasoning_content: reasoning || undefined },
+                    : { role: 'assistant', content: conversationalText || replyText, ...(!captureToolCalls && reasoning ? { reasoning_content: reasoning } : {}) },
                 finish_reason: toolCalls?.length ? 'tool_calls' : 'stop'
             }],
             usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
@@ -984,9 +983,7 @@ const imageProviders: ImageProvider[] = [
     createPollinationsImages(),
 ];
 
-const DECISION_TIMEOUT_MS = 30_000;
 const DECISION_CANDIDATES = 3;
-const QUICK_DECISION_MS = 8_000;
 
 function decisionModels(requested?: string) {
     if (requested && !isVirtualModel(requested) && registry.resolve(requested)) return [requested];
@@ -994,30 +991,22 @@ function decisionModels(requested?: string) {
         const provider = registry.resolve(id);
         return Boolean(provider?.fallback && provider.health().available);
     });
-    const quick = api
-        .map(model => ({ model, latency: registry.stats.get(model)?.lastOutcome === 'success' ? registry.stats.get(model)?.latencyMs : undefined }))
-        .filter((entry): entry is { model: string; latency: number } => entry.latency !== undefined && entry.latency <= QUICK_DECISION_MS)
-        .sort((a, b) => modelStrength(a.model) - modelStrength(b.model) || a.latency - b.latency)
-        .map(entry => entry.model);
-    return (quick.length ? quick : rankModels(api, registry.stats)).slice(0, DECISION_CANDIDATES);
+    const thinks = (model: string) => hasImplicitThinking(model) || registry.resolve(model)?.capabilities(model).reasoning;
+    return rankModels(api, registry.stats)
+        .sort((a, b) => Number(Boolean(thinks(a))) - Number(Boolean(thinks(b))))
+        .slice(0, DECISION_CANDIDATES);
 }
 
-async function completeDecision(messages: ChatMessage[], read: (text: string) => Record<string, DecisionAnswer>, requested?: string) {
-    const failures: string[] = [];
-    for (const model of decisionModels(requested)) {
-        try {
-            const opened = await router.open(model, route => ({ model: route.model, messages }));
-            const signal = AbortSignal.timeout(DECISION_TIMEOUT_MS);
-            const result = await Promise.race([
-                collectChunks(opened.chunks),
-                new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error(`no answer within ${DECISION_TIMEOUT_MS / 1000}s`)), { once: true })),
-            ]);
-            return { answers: read(result.content), model: opened.route.model };
-        } catch (error) {
-            failures.push(`${model}: ${errorText(error)}`);
-        }
-    }
-    throw new ProviderError(failures.length ? `No decision model answered: ${failures.join('; ')}` : 'No API model is available for decisions', 'unavailable', 503);
+const decisionCompletion = new DecisionCompletion(async (model, messages, signal, maxTokens) => {
+    const provider = registry.resolve(model);
+    if (!provider) throw new ProviderError(`No provider for decision model ${model}`, 'unavailable', 503);
+    return provider.stream({ model, messages, maxTokens, temperature: 0.1 }, { signal });
+});
+
+function completeDecision(messages: ChatMessage[], read: (text: string) => Record<string, DecisionAnswer>, requested?: string) {
+    const models = decisionModels(requested);
+    const budget = decisionBudget(models, model => hasImplicitThinking(model) || Boolean(registry.resolve(model)?.capabilities(model).reasoning));
+    return decisionCompletion.complete(models, messages, read, budget);
 }
 
 const deciderKey = () => process.env.NVIDIA_API_KEY?.split(',')[0]?.trim() || credentialStore.list('nvidia')[0]?.token;

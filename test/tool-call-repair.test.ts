@@ -64,7 +64,7 @@ describe('tool call JSON repair', () => {
         ]);
 
         expect(prompt).toContain('edit, write');
-        expect(prompt).toContain('"name": "edit"');
+        expect(prompt).toContain('"name":"edit"');
     });
 
     test('advertises edit when it is the only supplied tool', () => {

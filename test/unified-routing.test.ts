@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 
 import type { ChatChunk, ChatRequest, Provider } from '../src/core/providers/provider.ts';
 import { ProviderError } from '../src/core/providers/errors.ts';
+import { OpenAICompatibleProvider } from '../src/providers/openai-compatible.ts';
 
 type ServerModule = typeof import('../src/unified/server.ts');
 
@@ -353,6 +354,7 @@ describe('unified server routing', () => {
       seen.length = 0;
       const response = await chat({ model: 'native-model', tools: bash, stream, messages: [{ role: 'user', content: 'status?' }] });
       expect(seen[0]!.tools).toEqual(bash);
+      expect(seen[0]!.messages[0]!.content).toContain('Keep planning brief and private');
       expect(seen[0]!.messages.some(message => message.role === 'system' && String(message.content).includes('bash'))).toBeFalse();
       const text = await response.text();
       expect(text).toContain('"name":"bash"');
@@ -363,6 +365,56 @@ describe('unified server routing', () => {
 
   const bashTool = [{ type: 'function', function: { name: 'bash', description: 'Run a shell command', parameters: { type: 'object', properties: { command: { type: 'string' } } } } }];
   const sseDeltas = (text: string) => text.split('\n\n').filter(line => line.startsWith('data: {')).map(line => JSON.parse(line.slice(6)).choices[0]);
+
+  test('converts bracketed bash/read calls without leaking their streamed syntax', async () => {
+    const text = "[bash(command='head -c 2000 echo.py | od -c | tail -20')] [read path='/tmp/start.py']]";
+    const tools = [...bashTool, { type: 'function', function: { name: 'read' } }];
+    for (const stream of [false, true]) {
+      replies.push([...text].map(text => ({ type: 'content' as const, text })));
+      const response = await chat({ tools, stream });
+      if (stream) {
+        const deltas = sseDeltas(await response.text());
+        expect(deltas.map(choice => choice.delta.content ?? '').join('')).toBe('');
+        expect(deltas.flatMap(choice => choice.delta.tool_calls ?? []).map(call => call.function.name)).toEqual(['bash', 'read']);
+      } else {
+        const body = await response.json();
+        expect(body.choices[0].message.content).toBeNull();
+        expect(body.choices[0].message.tool_calls.map((call: any) => call.function.name)).toEqual(['bash', 'read']);
+      }
+      expect(requests).toHaveLength(1);
+    }
+  });
+
+  test('continues after a long draft ending in a promise to write files', async () => {
+    for (const stream of [false, true]) {
+      replies.push([{ type: 'content', text: `${'Alternative: use pure handlers. '.repeat(30)}\nLet me write them all.` }]);
+      replies.push([{ type: 'content', text: '{"tool_calls":[{"name":"bash","arguments":{"command":"ls"}}]}' }]);
+      const response = await chat({ tools: bashTool, stream });
+      const text = await response.text();
+      expect(text).toContain('tool_calls');
+      expect(requests).toHaveLength(2);
+    }
+  });
+
+  test('handles raw LFM2.5-24B-A2B reasoning and Pythonic tools through the full API', async () => {
+    const raw = 'Alternative: circular import! Let me write them all.</think><|tool_call_start|>[bash(command="ls")]<|tool_call_end|>';
+    server.registry.register(new OpenAICompatibleProvider({
+      id: 'lfm-fixture', ownedBy: 'test', label: 'LFM fixture', baseUrl: 'http://fixture/v1',
+      apiKeyEnv: 'UNUSED_FIXTURE_KEY', optionalKey: true, nativeTools: true,
+      prefixes: ['lfm2.5-24-a2b'], models: ['lfm2.5-24-a2b'],
+      fetch: (async () => new Response([...raw].map(char => `data: ${JSON.stringify({ choices: [{ delta: { content: char } }] })}\n\n`).join('') + 'data: [DONE]\n\n')) as unknown as typeof fetch,
+    }));
+    for (const stream of [false, true]) {
+      const response = await chat({ model: 'lfm2.5-24-a2b', tools: bashTool, stream });
+      const text = await response.text();
+      expect(text).not.toContain('circular import');
+      expect(text).not.toContain('Let me write');
+      expect(text).not.toContain('reasoning_content');
+      expect(text).not.toContain('tool_call_start');
+      const calls = stream ? sseDeltas(text).flatMap(choice => choice.delta.tool_calls ?? []) : JSON.parse(text).choices[0].message.tool_calls;
+      expect(JSON.parse(calls[0].function.arguments)).toEqual({ command: 'ls' });
+    }
+  });
 
   test('streams text live with tools and keeps the tool block out of content', async () => {
     replies.push([
@@ -428,11 +480,11 @@ describe('unified server routing', () => {
     expect(calls.map((call: any) => [call.function.name, JSON.parse(call.function.arguments)])).toEqual([['bash', { command: 'python3 -V' }]]);
   });
 
-  test('streams reasoning and content live when tools are present but no call is made', async () => {
+  test('keeps private reasoning out of coding responses while streaming content', async () => {
     replies.push([{ type: 'reasoning', text: 'think ' }, { type: 'content', text: 'A' }, { type: 'content', text: 'B' }]);
     const text = await (await chat({ tools: bashTool, stream: true })).text();
     const deltas = sseDeltas(text);
-    expect(deltas.map(choice => choice.delta.reasoning_content).filter(Boolean)).toEqual(['think ']);
+    expect(deltas.map(choice => choice.delta.reasoning_content).filter(Boolean)).toEqual([]);
     expect(deltas.map(choice => choice.delta.content).filter(Boolean)).toEqual(['A', 'B']);
     expect(deltas.at(-1).finish_reason).toBe('stop');
   });
