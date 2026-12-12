@@ -13,14 +13,13 @@ Path = packaging/aur
 GenerateSrcinfo
 ```
 
-Then:
+Copy `/etc/paru.conf` to `~/.config/paru/paru.conf` first if you have no user config, because paru reads only one of them. Then:
 
 ```bash
-paru -Sy --pkgbuilds
-paru -S switchyard-bin
+paru -Sy --pkgbuilds && paru -S switchyard-bin
 ```
 
-`paru -Syu` picks up new releases.
+`paru -Syu` picks up new releases and `paru -R switchyard-bin` removes the package.
 
 ## Publish to the AUR
 
