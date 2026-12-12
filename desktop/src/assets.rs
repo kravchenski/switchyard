@@ -4,19 +4,15 @@ use gpui_kit::assets::{icon_assets, Assets};
 use gpui_kit::{AssetSource, Result, SharedString};
 
 icon_assets!(AppIcons, [
-    Users, Activity, Settings, Sun, Moon, Monitor, Play, Square, RefreshCw, LogIn, KeyRound, ExternalLink, Trash, CircleCheck, CircleAlert, ArrowUp, ArrowDown, Copy, Check, Plus, ChevronDown, ChevronUp,
+    Activity, House, LayoutGrid, Zap, Plug, ArrowLeft, ChevronRight, Settings, Sun, Moon, Monitor, Play, Square, RefreshCw, LogIn, KeyRound, ExternalLink, Trash, CircleCheck, CircleAlert, ArrowUp, ArrowDown, Copy, Check, Plus, ChevronDown, ChevronUp,
 ]);
 
 pub struct AppAssets;
 
-const LOGOS: [(&str, &[u8]); 25] = [
+const LOGOS: [(&str, &[u8]); 21] = [
     ("logos/switchyard.svg", include_bytes!("../assets/logos/switchyard.svg")),
     ("logos/qwen.svg", include_bytes!("../assets/logos/qwen.svg")),
-    ("logos/qwen-chat.svg", include_bytes!("../assets/logos/qwen.svg")),
     ("logos/deepseek.svg", include_bytes!("../assets/logos/deepseek.svg")),
-    ("logos/glm-chat.svg", include_bytes!("../assets/logos/glm-chat.svg")),
-    ("logos/kimi-chat.svg", include_bytes!("../assets/logos/kimi-chat.svg")),
-    ("logos/arena-chat.svg", include_bytes!("../assets/logos/arena-chat.svg")),
     ("logos/github-models.svg", include_bytes!("../assets/logos/github-models.svg")),
     ("logos/huggingface.svg", include_bytes!("../assets/logos/huggingface.svg")),
     ("logos/bigmodel.svg", include_bytes!("../assets/logos/bigmodel.svg")),
@@ -37,22 +33,16 @@ const LOGOS: [(&str, &[u8]); 25] = [
     ("logos/sambanova.svg", include_bytes!("../assets/logos/sambanova.svg")),
 ];
 
-pub const FONT_FAMILY: &str = "Plus Jakarta Sans";
-pub const MONO_FAMILY: &str = "JetBrains Mono";
+pub const PIXEL_FAMILY: &str = "Fliege Mono";
+pub const MONO_FAMILY: &str = "Fliege Mono";
 
 pub fn fonts() -> Vec<Cow<'static, [u8]>> {
     vec![
-        Cow::Borrowed(include_bytes!("../assets/fonts/PlusJakartaSans-Regular.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/PlusJakartaSans-Medium.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/PlusJakartaSans-SemiBold.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/PlusJakartaSans-Bold.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf")),
-        Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-SemiBold.ttf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/FliegeMono-Regular.otf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/FliegeMono-Medium.otf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/FliegeMono-SemiBold.otf")),
+        Cow::Borrowed(include_bytes!("../assets/fonts/FliegeMono-Bold.otf")),
     ]
-}
-
-pub fn logo_path(provider: &str) -> Option<&'static str> {
-    LOGOS.iter().map(|(path, _)| *path).find(|path| *path == format!("logos/{provider}.svg"))
 }
 
 impl AssetSource for AppAssets {
@@ -81,7 +71,7 @@ mod tests {
 
     #[test]
     fn serves_app_icons_and_default_component_icons() {
-        for icon in [IconName::Check, IconName::Copy, IconName::KeyRound, IconName::Trash] {
+        for icon in [IconName::Check, IconName::Copy, IconName::KeyRound, IconName::Trash, IconName::Activity, IconName::Cpu] {
             let path = icon.path();
             assert!(AppAssets.load(&path).unwrap().is_some_and(|bytes| bytes.starts_with(b"<svg")), "{path}");
         }
@@ -90,12 +80,12 @@ mod tests {
 
     #[test]
     fn serves_a_logo_for_every_provider() {
-        for provider in ["qwen", "qwen-chat", "deepseek", "glm-chat", "kimi-chat", "arena-chat", "nvidia", "google", "openrouter", "groq", "gemini", "cerebras", "mistral", "sambanova", "github-models", "huggingface", "bigmodel", "cohere", "aion", "zai", "ollama-cloud", "opencode-zen", "kilo", "cloudflare"] {
-            let path = logo_path(provider).unwrap();
-            let bytes = AppAssets.load(path).unwrap().unwrap();
+        for provider in ["qwen", "deepseek", "nvidia", "google", "openrouter", "groq", "gemini", "cerebras", "mistral", "sambanova", "github-models", "huggingface", "bigmodel", "cohere", "aion", "zai", "ollama-cloud", "opencode-zen", "kilo", "cloudflare"] {
+            let path = format!("logos/{provider}.svg");
+            let bytes = AppAssets.load(&path).unwrap().unwrap();
             assert!(std::str::from_utf8(&bytes).unwrap().contains("width=\"64\""), "{path}");
         }
-        assert_eq!(logo_path("unknown"), None);
-        assert_eq!(fonts().len(), 6);
+        assert!(AppAssets.load("logos/unknown.svg").is_err());
+        assert_eq!(fonts().len(), 4);
     }
 }

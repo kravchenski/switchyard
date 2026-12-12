@@ -1,13 +1,19 @@
 mod accounts;
 mod assets;
 mod gateway;
+mod glyph;
+mod home;
+mod logos;
 mod overview;
+mod pixel_logos;
 mod settings;
+mod splash;
 mod status;
 mod ui;
 mod update;
 
-use std::time::Duration;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputState};
@@ -15,11 +21,11 @@ use gpui_kit::component::{Root, Theme, ThemeMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use accounts::{provider_id, AccountProfile, AccountsCli, SavedAccount, SecretState};
+use accounts::{provider_id, Admin, SavedAccount, SecretState};
 use settings::{AutoSettings, DesktopSettings, ThemeChoice};
 use gateway::{check_health, open_in_browser, stop_external, Gateway, GatewayConfig};
-use overview::{activity, detail, display_name, kind_label, needs_sign_in, token_location, Activity, ProviderOverview};
-use status::{check_models, fetch_decision, fetch_status, now_ms, read_api_key, refresh_models, relative_time, summarize_requests, Decision, GatewayStatus, ProviderStatus, RequestLog};
+use overview::{activity, detail, display_name, needs_sign_in, token_location, Activity, ProviderOverview};
+use status::{check_models, duration_label, fetch_decision, fetch_status, now_ms, read_api_key, refresh_models, relative_time, summarize_requests, Decision, GatewayStatus, ProviderStatus, RequestLog};
 use ui::*;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -27,6 +33,23 @@ const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const OVERVIEW_EVERY_POLLS: u32 = 10;
 const COMPACT_WIDTH: f32 = 1100.;
 const COPIED_FOR: Duration = Duration::from_secs(2);
+const FRAME: Duration = Duration::from_millis(50);
+const TOAST_EXIT: Duration = Duration::from_millis(700);
+const TOAST_SPRING: SpringConfig = SpringConfig::new(300., 24., 1.);
+
+struct Toast {
+    ok: bool,
+    text: String,
+    at: Instant,
+    seq: u64,
+}
+
+impl Toast {
+    fn life(&self) -> Duration {
+        Duration::from_millis(if self.ok { 3200 } else { 6500 })
+    }
+}
+const CONTENT_MAX: f32 = 1360.;
 const APP_ID: &str = "freeapi-desktop";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,33 +61,37 @@ enum Health {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Page {
+    Home,
+    Providers,
     Requests,
-    ApiKeys,
-    Accounts,
     Settings,
     Provider,
+}
+
+fn start_view(value: Option<&str>) -> (Page, Option<String>) {
+    match value.map(str::trim) {
+        Some("providers") | Some("api-keys") => (Page::Providers, None),
+        Some("requests") => (Page::Requests, None),
+        Some("settings") => (Page::Settings, None),
+        Some(other) => match other.strip_prefix("provider:") {
+            Some(id) if !id.is_empty() => (Page::Provider, Some(id.to_string())),
+            _ => (Page::Home, None),
+        },
+        None => (Page::Home, None),
+    }
 }
 
 impl Page {
     fn title(self) -> &'static str {
         match self {
-            Page::Accounts => "Accounts",
-            Page::ApiKeys => "API keys",
+            Page::Home => "Home",
+            Page::Providers => "Providers",
             Page::Settings => "Settings",
             Page::Requests => "Requests",
             Page::Provider => "Provider",
         }
     }
 
-    fn subtitle(self) -> &'static str {
-        match self {
-            Page::Accounts => "Browser accounts signed in to the web chats.",
-            Page::ApiKeys => "Free API keys for the fallback providers, stored encrypted.",
-            Page::Settings => "Appearance and how model=auto picks models.",
-            Page::Requests => "Recent requests routed through the gateway.",
-            Page::Provider => "Connection, routing and models of this provider.",
-        }
-    }
 }
 
 struct Shell {
@@ -74,17 +101,14 @@ struct Shell {
     status: Option<GatewayStatus>,
     status_error: Option<String>,
     overview: Vec<ProviderOverview>,
-    accounts: AccountsCli,
+    accounts: Admin,
     saved: Vec<SavedAccount>,
-    profiles: Vec<AccountProfile>,
-    profile_name: Entity<InputState>,
     api_key: Entity<InputState>,
     account_id: Entity<InputState>,
     chat_token: Entity<InputState>,
     custom_name: Entity<InputState>,
     custom_url: Entity<InputState>,
     custom_key: Entity<InputState>,
-    key_provider: Option<String>,
     request_filter: Option<String>,
     selected_provider: Option<String>,
     expanded_chat: Option<String>,
@@ -102,13 +126,21 @@ struct Shell {
     secret: SecretState,
     message: Option<(bool, String)>,
     copied: bool,
+    seen: HashMap<String, Instant>,
+    toast: Option<Toast>,
+    toast_source: Option<String>,
+    toast_seq: u64,
+    custom_logos: HashMap<String, [u32; 24]>,
+    new_logo: Option<[u32; 24]>,
+    splash: Option<Instant>,
+    content_width: f32,
 }
 
 impl Shell {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let config = GatewayConfig::from_env();
         let config_root = config.root.clone();
-        let accounts = AccountsCli::new(config.root.clone(), config.accounts_program.clone(), config.accounts_args.clone()).with_port(config.port);
+        let accounts = Admin::new(config.base_url(), read_api_key(&config.root));
         let base_url = config.base_url();
         let api_key = read_api_key(&config.root);
         cx.spawn(async move |this, cx| {
@@ -125,11 +157,16 @@ impl Shell {
                     .await;
                 polls += 1;
                 let updated = this.update(cx, |shell, cx| {
+                    let was_online = matches!(shell.health, Health::Online);
                     shell.apply_health(healthy);
+                    if polls == 1 && !healthy && !shell.gateway.is_running() {
+                        shell.toggle_gateway(cx);
+                    }
                     match status {
                         Some(Ok(status)) => {
                             shell.status = Some(status);
                             shell.status_error = None;
+                            shell.note_requests();
                         }
                         Some(Err(error)) => shell.status_error = Some(error),
                         None => {
@@ -137,7 +174,7 @@ impl Shell {
                             shell.status_error = None;
                         }
                     }
-                    if polls.is_multiple_of(OVERVIEW_EVERY_POLLS) {
+                    if (healthy && !was_online) || polls.is_multiple_of(OVERVIEW_EVERY_POLLS) {
                         shell.refresh(cx);
                     }
                     cx.notify();
@@ -149,33 +186,45 @@ impl Shell {
             }
         })
         .detach();
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(FRAME).await;
+            let alive = this.update(cx, |shell, cx| {
+                if shell.animating() {
+                    cx.notify();
+                }
+            });
+            if alive.is_err() {
+                break;
+            }
+        })
+        .detach();
+        let requested_page = std::env::var("SWITCHYARD_PAGE").ok();
+        let splash = matches!(requested_page.as_deref().map(str::trim), None | Some("splash")).then(Instant::now);
+        let (page, selected_provider) = start_view(requested_page.as_deref());
         let mut shell = Self {
             gateway: Gateway::new(config),
             health: Health::Stopped,
-            page: Page::Requests,
+            page,
             status: None,
             status_error: None,
-            overview: Vec::new(),
+            overview: overview::load_cached(&config_root),
             accounts,
             saved: Vec::new(),
-            profiles: Vec::new(),
-            profile_name: cx.new(|cx| InputState::new(window, cx).placeholder("Account name, e.g. Work")),
             api_key: cx.new(|cx| InputState::new(window, cx).placeholder("Paste the API key").masked(true)),
             account_id: cx.new(|cx| InputState::new(window, cx).placeholder("Account ID")),
             chat_token: cx.new(|cx| InputState::new(window, cx).placeholder("Paste the token").masked(true)),
             custom_name: cx.new(|cx| InputState::new(window, cx).placeholder("Name, e.g. Home Ollama")),
             custom_url: cx.new(|cx| InputState::new(window, cx).placeholder("Base URL, e.g. http://localhost:11434/v1")),
             custom_key: cx.new(|cx| InputState::new(window, cx).placeholder("API key (optional)").masked(true)),
-            key_provider: None,
             request_filter: None,
-            selected_provider: None,
+            selected_provider,
             expanded_chat: None,
             open_request: None,
             dismissed_alerts: Vec::new(),
             update: None,
             update_dismissed: false,
             request_decision: None,
-            theme: settings::load(&config_root).theme,
+            theme: settings::theme_override(std::env::var("SWITCHYARD_THEME").ok().as_deref()).unwrap_or_else(|| settings::load(&config_root).theme),
             applied_dark: None,
             auto_settings: None,
             busy: false,
@@ -184,7 +233,16 @@ impl Shell {
             secret: SecretState::Ready,
             message: None,
             copied: false,
+            seen: HashMap::new(),
+            toast: None,
+            toast_source: None,
+            toast_seq: 0,
+            custom_logos: HashMap::new(),
+            new_logo: None,
+            splash,
+            content_width: 1100.,
         };
+        shell.custom_logos = logos::load_all(&shell.gateway.config.root);
         shell.refresh(cx);
         if let Some(current) = update::app_version() {
             cx.spawn(async move |this, cx| loop {
@@ -202,23 +260,6 @@ impl Shell {
             .detach();
         }
         shell
-    }
-
-    fn add_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let label = self.profile_name.read(cx).value().to_string();
-        self.profile_name.update(cx, |input, cx| input.set_value("", window, cx));
-        self.run_command(cx, move |cli| {
-            cli.add_profile(&label).map(|_| format!("Added {}. Stop the API if it runs, then press Connect chats on its card to sign it in.", label.trim()))
-        });
-    }
-
-    fn key_providers(&self) -> Vec<String> {
-        self.overview.iter().filter(|row| row.kind == "api-key").map(|row| row.id.clone()).collect()
-    }
-
-    fn selected_key_provider(&self) -> Option<String> {
-        let providers = self.key_providers();
-        self.key_provider.clone().filter(|id| providers.contains(id)).or_else(|| providers.first().cloned())
     }
 
     fn registry_locked(&self) -> bool {
@@ -247,9 +288,9 @@ impl Shell {
                 let _ = this.update(cx, |shell, cx| {
                     shell.busy = false;
                     shell.message = Some(match result {
-                        Ok(pid) => {
+                        Ok(_) => {
                             shell.health = Health::Stopped;
-                            (true, format!("Stopped the API (process {pid})"))
+                            (true, "Stopped the API".to_string())
                         }
                         Err(error) => (false, error),
                     });
@@ -271,16 +312,18 @@ impl Shell {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let cli = self.accounts.clone();
         cx.spawn(async move |this, cx| {
-            let (overview, saved, secret, profiles, auto) = cx
+            let (snapshot, auto) = cx
                 .background_executor()
-                .spawn(async move { (cli.overview(), cli.list(), cli.secret_state(), cli.profiles(), cli.auto_settings()) })
+                .spawn(async move { (cli.snapshot(), cli.auto_settings()) })
                 .await;
+            let secret = snapshot.as_ref().map(|snapshot| snapshot.secret).map_err(|_| ());
+            let (overview, saved) = match snapshot {
+                Ok(snapshot) => (Ok(snapshot.overview), Ok(snapshot.accounts)),
+                Err(error) => (Err(error.clone()), Err(error)),
+            };
             let _ = this.update(cx, |shell, cx| {
                 if let Ok(auto) = auto {
                     shell.auto_settings = Some(auto);
-                }
-                if let Ok(profiles) = profiles {
-                    shell.profiles = profiles;
                 }
                 if let Ok(secret) = secret {
                     shell.secret = secret;
@@ -294,9 +337,9 @@ impl Shell {
                 {
                     shell.message = None;
                 }
-                match overview {
-                    Ok(rows) => shell.overview = rows,
-                    Err(error) => shell.message = Some((false, error)),
+                if let Ok(rows) = overview {
+                    overview::save_cached(&shell.gateway.config.root, &rows);
+                    shell.overview = rows;
                 }
                 if let Ok(saved) = saved {
                     shell.saved = saved;
@@ -307,11 +350,11 @@ impl Shell {
         .detach();
     }
 
-    fn run_command(&mut self, cx: &mut Context<Self>, command: impl FnOnce(AccountsCli) -> Result<String, String> + Send + 'static) {
+    fn run_command(&mut self, cx: &mut Context<Self>, command: impl FnOnce(Admin) -> Result<String, String> + Send + 'static) {
         self.run_command_then(cx, command, false, None);
     }
 
-    fn run_key_command(&mut self, cx: &mut Context<Self>, command: impl FnOnce(AccountsCli) -> Result<String, String> + Send + 'static) {
+    fn run_key_command(&mut self, cx: &mut Context<Self>, command: impl FnOnce(Admin) -> Result<String, String> + Send + 'static) {
         self.run_command_then(cx, command, true, None);
     }
 
@@ -323,7 +366,7 @@ impl Shell {
         self.run_command_then(cx, |_| Ok(String::new()), false, Some(provider));
     }
 
-    fn run_command_then(&mut self, cx: &mut Context<Self>, command: impl FnOnce(AccountsCli) -> Result<String, String> + Send + 'static, reload_models: bool, check: Option<String>) {
+    fn run_command_then(&mut self, cx: &mut Context<Self>, command: impl FnOnce(Admin) -> Result<String, String> + Send + 'static, reload_models: bool, check: Option<String>) {
         let cli = self.accounts.clone();
         let base_url = self.gateway.config.base_url();
         let gateway_key = read_api_key(&self.gateway.config.root);
@@ -364,17 +407,8 @@ impl Shell {
         .detach();
     }
 
-    fn browser_blocked(&self) -> bool {
-        self.busy || self.running || self.external()
-    }
-
     fn external(&self) -> bool {
         self.health == Health::Online && !self.running
-    }
-
-    fn add_api_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(provider) = self.selected_key_provider() else { return };
-        self.add_api_key_for(provider, window, cx);
     }
 
     fn add_api_key_for(&mut self, provider: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -400,7 +434,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap_2()
-            .child(muted(format!("Or sign in with a token: sign in in your usual browser, open DevTools (F12) > Application > {}.", token_location(&chat))).text_xs())
+            .child(muted(format!("Sign in in your usual browser, then open DevTools (F12) > Application > {}.", token_location(&chat))).text_size(px(13.)))
             .child(
                 div()
                     .flex()
@@ -444,10 +478,18 @@ impl Shell {
         let id = provider_id(&name);
         self.custom_key.update(cx, |input, cx| input.set_value("", window, cx));
         let check = id.clone();
+        let logo = self.new_logo.take();
+        if let Some(rows) = logo {
+            self.custom_logos.insert(id.clone(), rows);
+        }
+        let root = self.gateway.config.root.clone();
         self.run_command_then(
             cx,
             move |cli| {
                 let added = cli.add_custom(&id, &url, &name)?;
+                if let Some(rows) = logo {
+                    logos::save(&root, &id, &rows)?;
+                }
                 if key.is_empty() { Ok(added) } else { cli.add_api_key(&id, &key) }
             },
             true,
@@ -464,7 +506,7 @@ impl Shell {
         self.open_request = Some(key.clone());
         self.request_decision = None;
         let Some(id) = request.decision_id else {
-            self.request_decision = Some(Err("This request was logged before routing details were kept.".into()));
+            self.request_decision = Some(Err("Routing details aren't available for this request.".into()));
             return;
         };
         let base_url = self.gateway.config.base_url();
@@ -484,8 +526,8 @@ impl Shell {
     fn render_decision(&self) -> Div {
         let panel = div().flex().flex_col().gap_2().px_5().py_4().bg(col(CANVAS)).border_b_1().border_color(col(BORDER)).text_sm();
         let decision = match &self.request_decision {
-            None => return panel.child(muted("Loading the routing details…").text_xs()),
-            Some(Err(error)) => return panel.child(muted(error.clone()).text_xs()),
+            None => return panel.child(muted("Loading the routing details…").text_size(px(13.))),
+            Some(Err(error)) => return panel.child(muted(error.clone()).text_size(px(13.))),
             Some(Ok(decision)) => decision,
         };
         let attempts = decision.attempts.iter().map(|attempt| {
@@ -506,17 +548,17 @@ impl Shell {
                         .flex()
                         .flex_col()
                         .gap_0p5()
-                        .child(div().flex().items_center().gap_2().child(provider_mark(&attempt.provider, 18.)).child(attempt.model.clone()))
-                        .children(attempt.error.clone().map(|error| div().text_xs().text_color(col(RED)).child(error.chars().take(300).collect::<String>()))),
+                        .child(div().flex().items_center().gap_2().child(self.mark(&attempt.provider, 18.)).child(attempt.model.clone()))
+                        .children(attempt.error.clone().map(|error| div().text_size(px(13.)).text_color(col(PRIMARY)).child(error.chars().take(300).collect::<String>()))),
                 )
-                .child(div().flex_none().text_xs().text_color(col(MUTED)).child(attempt.latency_ms.map(|ms| format!("{:.1} s", ms as f64 / 1000.)).unwrap_or_default()))
+                .child(data(attempt.latency_ms.map(|ms| duration_label(ms as i64)).unwrap_or_default()).flex_none())
         });
-        let skipped = decision.skipped.iter().map(|route| div().text_xs().text_color(col(MUTED)).child(format!("Skipped {}: {}", route.model, route.reason)));
+        let skipped = decision.skipped.iter().map(|route| div().text_size(px(13.)).text_color(col(MUTED)).child(format!("Skipped {}: {}", route.model, route.reason)));
         panel
-            .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(col(MUTED)).child(format!("Asked for {}", decision.requested_model)))
+            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(col(MUTED)).child(format!("Asked for {}", decision.requested_model)))
             .children(skipped)
             .children(attempts)
-            .children(decision.attempts.is_empty().then(|| muted(decision.error.clone().unwrap_or_else(|| "No model was tried.".into())).text_xs()))
+            .children(decision.attempts.is_empty().then(|| muted(decision.error.clone().unwrap_or_else(|| "No model was tried.".into())).text_size(px(13.))))
     }
 
     fn open_link(&mut self, url: &str) {
@@ -524,10 +566,6 @@ impl Shell {
             Ok(()) => Some((true, format!("Opened {url} in your browser. Create a key there and paste it here."))),
             Err(error) => Some((false, error)),
         };
-    }
-
-    fn key_page(&self, provider: &str) -> Option<String> {
-        self.overview.iter().find(|row| row.id == provider && row.kind == "api-key").and_then(|row| row.url.clone())
     }
 
     fn live(&self, id: &str) -> Option<&ProviderStatus> {
@@ -572,7 +610,10 @@ fn last_line(text: &str, fallback: &str) -> String {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.running = self.gateway.is_running();
-        self.compact = window.viewport_size().width < px(COMPACT_WIDTH);
+        let viewport = f32::from(window.viewport_size().width);
+        self.compact = viewport < COMPACT_WIDTH;
+        let padding = if self.compact { 20. } else { 40. };
+        self.content_width = (viewport - 2. * padding).clamp(640., CONTENT_MAX);
         let dark = match self.theme {
             ThemeChoice::Light => false,
             ThemeChoice::Dark => true,
@@ -582,176 +623,94 @@ impl Render for Shell {
             self.applied_dark = Some(dark);
             set_dark(dark);
             Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, Some(window), cx);
+            style_theme(Theme::global_mut(cx));
         }
-        div()
-            .size_full()
+        let root = div().size_full().font_family(assets::MONO_FAMILY).bg(col(CANVAS)).text_color(col(TEXT));
+        if let Some(started) = self.splash {
+            if splash::splash_done(started.elapsed(), (!self.overview.is_empty()).then(|| self.splash_count())) {
+                self.splash = None;
+            } else {
+                return root.child(self.render_splash(started.elapsed())).into_any_element();
+            }
+        }
+        self.note_toast();
+        root.relative()
             .flex()
-            .font_family(assets::FONT_FAMILY)
-            .bg(col(CANVAS))
-            .text_color(col(TEXT))
-            .child(self.render_sidebar(cx))
+            .flex_col()
+            .child(self.render_topbar(padding, cx))
+            .when(self.page != Page::Home, |this| this.child(self.render_header(cx)))
             .child(
                 div()
+                    .id("content")
                     .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(self.render_header(cx))
+                    .overflow_y_scroll()
+                    .px(px(padding))
+                    .pb(px(40.))
                     .child(
                         div()
-                            .id("content")
-                            .flex_1()
-                            .overflow_y_scroll()
-                            .px(px(if self.compact { 16. } else { 28. }))
-                            .pb(px(28.))
+                            .w(px(self.content_width))
+                            .mx_auto()
                             .flex()
                             .flex_col()
-                            .gap_5()
+                            .gap_6()
                             .children(self.render_update_banner(cx))
                             .children(self.render_sign_in_alerts(cx))
-                            .children(self.render_message())
                             .child(match self.page {
-                                Page::Accounts => self.render_accounts(cx, false),
-                                Page::ApiKeys => self.render_accounts(cx, true),
+                                Page::Home => self.render_home(cx),
+                                Page::Providers => self.render_providers(cx),
                                 Page::Settings => self.render_settings(cx),
                                 Page::Requests => self.render_requests(cx),
                                 Page::Provider => self.render_provider_settings(window, cx),
                             }),
                     ),
             )
+            .children(self.render_toast())
+            .into_any_element()
     }
 }
 
 impl Shell {
-    fn health_label(&self) -> (&'static str, u32) {
-        match self.health {
-            Health::Online if self.external() => ("API is running outside the app", GREEN),
-            Health::Online => ("API is running", GREEN),
-            Health::Starting => ("API is starting…", AMBER),
-            Health::Stopped => ("API is stopped", MUTED),
-        }
-    }
-
-    fn render_sidebar(&self, cx: &mut Context<Self>) -> Div {
-        let (label, color) = self.health_label();
-        let nav = |id: &'static str, name: IconName, page: Page, cx: &mut Context<Self>| {
-            nav_item(id, name, page.title(), self.page == page).on_click(cx.listener(move |shell, _, _, cx| {
-                shell.page = page;
-                cx.notify();
-            }))
-        };
-        let address = self.api_url().trim_start_matches("http://").to_string();
-        let gateway = div()
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .px_3()
-            .pt_3()
-            .border_t_1()
-            .border_color(col(BORDER))
-            .child(div().text_sm().font_weight(FontWeight::MEDIUM).text_color(col(if self.health == Health::Stopped { MUTED } else { TEXT })).child(label))
-            .child(
-                div()
-                    .id("copy-url")
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .text_xs()
-                    .cursor_pointer()
-                    .text_color(col(if self.copied { color } else { MUTED }))
-                    .hover(|style| style.text_color(col(TEXT)))
-                    .child(if self.copied { "Copied to clipboard".to_string() } else { address })
-                    .child(div().text_size(px(12.)).child(if self.copied { IconName::Check } else { IconName::Copy }))
-                    .on_click(cx.listener(|shell, _, _, cx| {
-                        shell.copy_url(cx);
-                        cx.notify();
-                    })),
-            );
-        div()
-            .w(px(if self.compact { 212. } else { 248. }))
-            .flex_none()
-            .h_full()
-            .flex()
-            .flex_col()
-            .px_3()
-            .py_4()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2p5()
-                    .px_2()
-                    .pb_5()
-                    .child(img("logos/switchyard.svg").size(px(30.)).flex_none())
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(div().font_family(assets::MONO_FAMILY).text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child("switchyard"))
-                            .child(div().font_family(assets::MONO_FAMILY).text_xs().text_color(col(MUTED)).child(update::app_version().map(|version| format!("v{version}")).unwrap_or_else(|| "dev build".into()))),
-                    ),
-            )
-            .child(
-                div()
-                    .id("sidebar")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-            .child(nav("nav-requests", IconName::Activity, Page::Requests, cx))
-            .child(nav("nav-api-keys", IconName::KeyRound, Page::ApiKeys, cx))
-            .child(nav("nav-accounts", IconName::Users, Page::Accounts, cx))
-            .child(nav("nav-settings", IconName::Settings, Page::Settings, cx))
-            .child(div().mx_3().my_4().h(px(1.)).bg(col(BORDER)))
-            .children(self.overview.iter().map(|row| {
-                let live = self.live(&row.id);
-                let state = activity(row, live);
-                let selected = self.page == Page::Provider && self.selected_provider.as_deref() == Some(row.id.as_str());
-                let id = row.id.clone();
-                div()
-                    .id(SharedString::from(format!("side-{}", row.id)))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_2p5()
-                    .h(px(36.))
-                    .px_2p5()
-                    .rounded_xl()
-                    .cursor_pointer()
-                    .text_sm()
-                    .text_color(col(TEXT))
-                    .when(selected, |this| this.bg(col(SURFACE)).shadow_sm().font_weight(FontWeight::MEDIUM))
-                    .when(!selected, |this| this.hover(|style| style.bg(col(HOVER))))
-                    .child(provider_mark(&row.id, 22.))
-                    .child(div().flex_1().child(self.name_of(&row.id).to_string()))
-                    .child(status_dot(state))
+    fn render_topbar(&self, padding: f32, cx: &mut Context<Self>) -> Div {
+        let attention = self.overview.iter().filter(|row| matches!(activity(row, self.live(&row.id)), Activity::Degraded | Activity::Inactive)).count();
+        let current = if self.page == Page::Provider { Page::Providers } else { self.page };
+        let pages = [("tab-home", "Yard", Page::Home), ("tab-providers", "Providers", Page::Providers), ("tab-requests", "Requests", Page::Requests), ("tab-settings", "Settings", Page::Settings)];
+        let selected = pages.iter().position(|(_, _, page)| *page == current).unwrap_or(0);
+        let tabs = pages
+            .into_iter()
+            .map(|(id, label, page)| {
+                segment(id, current == page)
+                    .child(label)
+                    .when(page == Page::Providers && attention > 0, |this| this.child(div().size(px(7.)).rounded_full().bg(col(PRIMARY))))
                     .on_click(cx.listener(move |shell, _, _, cx| {
-                        shell.selected_provider = Some(id.clone());
-                        shell.page = Page::Provider;
+                        shell.page = page;
                         shell.message = None;
                         cx.notify();
                     }))
-            })),
-            )
-            .child(gateway)
-    }
-
-    fn render_gateway_toggle(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let enabled = !self.busy && self.health != Health::Starting;
-        let (label, name, tone) = match self.health {
-            Health::Starting => ("Starting…", IconName::Play, Tone::Outline),
-            Health::Online => ("Stop API", IconName::Square, Tone::Danger),
-            Health::Stopped if self.running => ("Stop API", IconName::Square, Tone::Danger),
-            Health::Stopped => ("Run API", IconName::Play, Tone::Primary),
-        };
-        button("gateway-toggle", label, Some(name), tone, enabled).when(enabled, |this| {
-            this.on_click(cx.listener(|shell, _, _, cx| {
-                shell.toggle_gateway(cx);
-                cx.notify();
+            })
+            .collect();
+        let mark: [u32; 3] = [0b101, 0b010, 0b101];
+        let logo = div().flex().flex_col().gap(px(2.)).children(mark.iter().enumerate().map(|(row, bits)| {
+            div().flex().gap(px(2.)).children((0..3).map(move |column| {
+                let lit = bits & (0b100 >> column) != 0;
+                let color = if row == 0 && column == 0 { col(PRIMARY) } else if lit { col(TEXT) } else { col(RAIL) };
+                div().size(px(6.)).rounded_full().bg(color)
             }))
-        })
+        }));
+        div()
+            .flex_none()
+            .px(px(padding))
+            .child(
+                div()
+                    .w(px(self.content_width))
+                    .mx_auto()
+                    .h(px(76.))
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .child(div().flex_1().flex().items_center().gap_3().child(logo).child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("Switchyard")))
+                    .child(slider("tabs", selected, 112., col(TILE), tabs).self_center())
+                    .child(div().flex_1().flex().justify_end().text_size(px(13.)).text_color(col(FAINT)).child(update::app_version().map(|version| format!("v{version}")).unwrap_or_else(|| "dev".into()))),
+            )
     }
 
     fn page_title(&self) -> String {
@@ -762,25 +721,69 @@ impl Shell {
     }
 
     fn render_header(&self, cx: &mut Context<Self>) -> Div {
+        let provider_page = self.page == Page::Provider;
+        let row = self.selected_row().filter(|_| provider_page);
         div()
             .flex()
-            .items_center()
+            .items_end()
             .justify_between()
             .gap_4()
             .flex_none()
-            .px(px(if self.compact { 16. } else { 28. }))
-            .pt_6()
-            .pb_5()
+            .px(px(if self.compact { 20. } else { 40. }))
+            .pt_4()
+            .pb_6()
             .child(
                 div()
-                    .min_w_0()
+                    .w(px(self.content_width))
+                    .mx_auto()
                     .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(self.page_title()))
-                    .child(muted(self.page.subtitle())),
+                    .items_end()
+                    .justify_between()
+                    .gap_4()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap_3()
+                            .when(provider_page, |this| {
+                                this.child(
+                                    div()
+                                        .id("back-to-providers")
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .self_start()
+                                        .text_color(col(MUTED))
+                                        .cursor_pointer()
+                                        .hover(|style| style.text_color(col(TEXT)))
+                                        .child(pixel("← PROVIDERS"))
+                                        .on_click(cx.listener(|shell, _, _, cx| {
+                                            shell.page = Page::Providers;
+                                            shell.message = None;
+                                            cx.notify();
+                                        })),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_4()
+                                    .children(row.map(|row| self.logo_tile(&row.id, 64.)))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1p5()
+                                            .min_w_0()
+                                            .child(page_title(self.page_title()))
+                                            .children(row.map(|row| self.render_provider_subtitle(row))),
+                                    ),
+                            ),
+                    )
+                    .children(row.map(|row| self.render_provider_actions(row, cx))),
             )
-            .child(self.render_gateway_toggle(cx))
     }
 
     fn signed_out_chats(&self) -> Vec<&ProviderOverview> {
@@ -800,16 +803,16 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap_3()
-                .bg(col(PRIMARY_SOFT))
-                .child(img("logos/switchyard.svg").size(px(26.)).flex_none())
+                .bg(col(HOVER))
+                .child(svg().path("logos/switchyard.svg").size(px(24.)).flex_none().text_color(col(PRIMARY)))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(format!("Switchyard {} is available", release.version())))
-                        .child(muted(format!("You have {current}. Download the new version from the release page.")).text_xs()),
+                        .child(pixel(format!("SWITCHYARD {} IS AVAILABLE", release.version())))
+                        .child(muted(format!("You have {current}. Download the new version from the release page.")).text_size(px(13.))),
                 )
                 .child(button("update-download", "Download", Some(IconName::ExternalLink), Tone::Primary, true).on_click(cx.listener(move |shell, _, _, cx| {
                     if let Err(error) = open_in_browser(&url) {
@@ -836,15 +839,15 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(provider_mark(&row.id, 26.))
+                .child(self.mark(&row.id, 26.))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(format!("{} is signed out", self.name_of(&row.id))))
-                        .child(muted(format!("model=auto skips it until you sign in again. {}", row.detail)).text_xs()),
+                        .child(pixel(format!("{} IS SIGNED OUT", self.name_of(&row.id).to_uppercase())))
+                        .child(muted("Auto skips it until you sign in again.").text_size(px(13.))),
                 )
                 .child(button(SharedString::from(format!("alert-open-{}", row.id)), "Sign in", Some(IconName::LogIn), Tone::Primary, true).on_click(cx.listener(move |shell, _, _, cx| {
                     shell.selected_provider = Some(open_id.clone());
@@ -856,156 +859,124 @@ impl Shell {
                     cx.notify();
                 })))
         });
-        Some(card().p_4().flex().flex_col().gap_3().bg(col(WARNING_SOFT)).children(rows))
+        Some(card().p_4().flex().flex_col().gap_3().bg(col(HOVER)).children(rows))
     }
 
-    fn render_message(&self) -> Option<Div> {
-        let (ok, text) = self.message.clone().or_else(|| self.status_error.clone().map(|error| (false, format!("Status unavailable: {error}"))))?;
+    fn note_toast(&mut self) {
+        let current = self.message.clone().or_else(|| self.status_error.clone().map(|error| (false, format!("Status unavailable: {error}"))));
+        let text = current.as_ref().map(|(_, text)| text.clone());
+        if text != self.toast_source {
+            self.toast_source = text;
+            if let Some((ok, text)) = current {
+                self.toast_seq += 1;
+                self.toast = Some(Toast { ok, text, at: Instant::now(), seq: self.toast_seq });
+            }
+        }
+    }
+
+    fn render_toast(&self) -> Option<AnyElement> {
+        let toast = self.toast.as_ref()?;
+        let elapsed = toast.at.elapsed();
+        if elapsed >= toast.life() + TOAST_EXIT {
+            return None;
+        }
+        let shown = if elapsed < toast.life() { 1. } else { 0. };
+        let (bg, fg) = if toast.ok { (col(TEXT), col(CANVAS)) } else { (col(PRIMARY), col(ON_PRIMARY)) };
+        let pill = div()
+            .relative()
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(44.))
+            .px(px(20.))
+            .rounded_full()
+            .bg(bg)
+            .text_color(fg)
+            .text_size(px(14.))
+            .font_weight(FontWeight::MEDIUM)
+            .child(div().text_size(px(16.)).child(if toast.ok { IconName::CircleCheck } else { IconName::CircleAlert }))
+            .child(toast.text.clone());
         Some(
             div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(28.))
                 .flex()
-                .items_center()
-                .gap_2()
-                .px_4()
-                .py_2p5()
-                .rounded_xl()
-                .text_sm()
-                .bg(col(if ok { PRIMARY_SOFT } else { DANGER_SOFT }))
-                .text_color(col(if ok { PRIMARY } else { RED }))
-                .child(div().text_size(px(15.)).child(if ok { IconName::CircleCheck } else { IconName::CircleAlert }))
-                .child(text),
+                .justify_center()
+                .child(pill.with_spring(SharedString::from(format!("toast-{}", toast.seq)), SpringAnimation::new(TOAST_SPRING).to(shown).from(0.), |pill, value| pill.top(px((1. - value) * 80.)).opacity(value.clamp(0., 1.))))
+                .into_any_element(),
         )
+    }
+
+    fn saved_rows(&self, provider: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        self.saved
+            .iter()
+            .filter(|account| account.provider == provider)
+            .cloned()
+            .map(|account| {
+                let id = account.id.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .py_1()
+                    .child(div().flex().items_center().gap_2().child(div().text_size(px(15.)).child(IconName::KeyRound)).child(account.email.clone()).child(muted(account.id.clone()).text_size(px(13.))))
+                    .child(div().flex_1())
+                    .child(self.key_badge(&account))
+                    .child(button(SharedString::from(format!("remove-key-{}", account.id)), "Remove", Some(IconName::Trash), Tone::Danger, !self.busy).when(!self.busy, |this| {
+                        this.on_click(cx.listener(move |shell, _, _, cx| {
+                            let id = id.clone();
+                            shell.run_key_command(cx, move |cli| cli.remove(&id));
+                            cx.notify();
+                        }))
+                    }))
+                    .into_any_element()
+            })
+            .collect()
     }
 
     fn render_provider_settings(&self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(row) = self.selected_provider.as_ref().and_then(|id| self.overview.iter().find(|row| &row.id == id)).cloned() else {
-            return card().p_6().child(muted("Pick a provider in the sidebar.")).into_any_element();
+            return card().p_6().child(muted("Pick a provider on the Providers page.")).into_any_element();
         };
-        let live = self.live(&row.id);
-        let state = activity(&row, live);
-        let blocked = self.browser_blocked();
 
-        let summary = card()
-            .p_5()
-            .flex()
-            .items_center()
-            .gap_3()
-            .child(provider_mark(&row.id, 44.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
+        let connection = div().p_5().flex().flex_col().gap_3().child(section_title("Connection"));
+        let connection = match (row.kind.as_str(), row.url.clone()) {
+            ("account", _) if row.id == "deepseek" => connection
+                .child(muted("Messages are sent from your signed-in session on chat.deepseek.com. Tokens are checked against DeepSeek before they are saved.").text_size(px(13.)))
+                .children(self.saved_rows(&row.id, cx))
+                .child(self.render_token_form(&row.id, !self.busy, cx)),
+            ("api-key", _) => {
+                let provider = row.id.clone();
+                connection
+                    .child(muted("Keys are checked against the provider and stored encrypted. An environment variable overrides saved keys.").text_size(px(13.)))
+                    .children(self.saved_rows(&row.id, cx))
+                    .when(row.account_label.is_some(), |this| this.child(Input::new(&self.account_id)))
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(self.name_of(&row.id).to_string()))
-                            .child(status_badge(state)),
-                    )
-                    .child(muted(format!("{} · {}", kind_label(&row.kind), row.id)).text_xs())
-                    .child(muted(if state == Activity::NotConnected {
-                        "No API key yet. Get a free key from the provider and paste it below.".to_string()
-                    } else {
-                        detail(&row, live)
-                    })),
-            )
-            .children(row.custom.then(|| {
-                let id = row.id.clone();
-                button("provider-remove-custom", "Remove provider", Some(IconName::Trash), Tone::Danger, !self.busy).when(!self.busy, |this| {
-                    this.on_click(cx.listener(move |shell, _, _, cx| {
-                        let id = id.clone();
-                        shell.selected_provider = None;
-                        shell.page = Page::ApiKeys;
-                        shell.run_key_command(cx, move |cli| cli.remove_custom(&id));
-                        cx.notify();
-                    }))
-                })
-            }))
-            .children(row.url.clone().filter(|_| row.kind == "api-key" && !row.custom).map(|url| {
-                button("provider-get-key", "Get API key", Some(IconName::ExternalLink), if state == Activity::NotConnected { Tone::Primary } else { Tone::Outline }, true)
-                    .on_click(cx.listener(move |shell, _, _, cx| {
-                        shell.open_link(&url);
-                        cx.notify();
-                    }))
-            }));
-
-        let connection = card().p_5().flex().flex_col().gap_3().child(section_title("Connection"));
-        let connection = match (row.kind.as_str(), row.url.clone()) {
-            ("web", Some(url)) => {
-                let open_url = url.clone();
-                connection
-                    .child(muted(format!("Messages are sent from your signed-in session on {}.", url.trim_start_matches("https://").trim_end_matches('/'))).text_xs())
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(button("provider-sign-in", "Sign in in the browser", Some(IconName::LogIn), Tone::Primary, !blocked).when(!blocked, |this| {
-                                this.on_click(cx.listener(move |shell, _, _, cx| {
-                                    let url = open_url.clone();
-                                    shell.run_command(cx, move |cli| cli.open_site(&url));
-                                    cx.notify();
-                                }))
-                            }))
-                            .child(button("provider-check", "Check sign-in", Some(IconName::RefreshCw), Tone::Outline, !blocked).when(!blocked, |this| {
-                                this.on_click(cx.listener(move |shell, _, _, cx| {
-                                    let url = url.clone();
-                                    shell.run_command(cx, move |cli| cli.check_site(&url));
+                            .child(div().flex_1().min_w_0().child(Input::new(&self.api_key)))
+                            .child(button("provider-save-key", if self.busy { "Working…" } else { "Save key" }, None, Tone::Primary, !self.busy).when(!self.busy, |this| {
+                                this.on_click(cx.listener(move |shell, _, window, cx| {
+                                    shell.add_api_key_for(provider.clone(), window, cx);
                                     cx.notify();
                                 }))
                             })),
                     )
-                    .child(self.render_token_form(&row.id, !blocked, cx))
             }
-            ("account", _) if row.id == "deepseek" => connection
-                .child(muted("Messages are sent from your signed-in session on chat.deepseek.com. Tokens are checked against DeepSeek before they are saved.").text_xs())
-                .child(self.render_token_form(&row.id, !self.busy, cx)),
-            ("api-key", _) => {
-                let provider = row.id.clone();
-                let keys: Vec<SavedAccount> = self.saved.iter().filter(|account| account.provider == row.id).cloned().collect();
-                connection
-                    .child(muted("Keys are checked against the provider and stored encrypted. An environment variable overrides saved keys.").text_xs())
-                    .children(keys.into_iter().map(|account| {
-                        let id = account.id.clone();
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .py_1()
-                            .child(div().flex().items_center().gap_2().child(div().text_size(px(15.)).child(IconName::KeyRound)).child(account.email.clone()).child(muted(account.id.clone()).text_xs()))
-                            .child(button(SharedString::from(format!("remove-key-{}", account.id)), "Remove", Some(IconName::Trash), Tone::Danger, !self.busy).when(!self.busy, |this| {
-                                this.on_click(cx.listener(move |shell, _, _, cx| {
-                                    let id = id.clone();
-                                    shell.run_key_command(cx, move |cli| cli.remove(&id));
-                                    cx.notify();
-                                }))
-                            }))
-                    }))
-                    .when(row.account_label.is_some(), |this| this.child(Input::new(&self.account_id)))
-                    .child(Input::new(&self.api_key))
-                    .child(div().flex().justify_end().child(button("provider-save-key", if self.busy { "Working…" } else { "Save key" }, Some(IconName::KeyRound), Tone::Primary, !self.busy).when(!self.busy, |this| {
-                        this.on_click(cx.listener(move |shell, _, window, cx| {
-                            shell.add_api_key_for(provider.clone(), window, cx);
-                            cx.notify();
-                        }))
-                    })))
-            }
-            _ => connection.child(muted(match row.fix.as_deref() {
-                Some(fix) => format!("Connect it from a terminal: {fix}"),
-                None => "Connected. Manage its accounts from a terminal.".to_string(),
-            })),
-        }
-        .children((blocked && row.kind == "web").then(|| muted("Browser actions are paused while the API runs, because it uses the same browser profile.").text_xs()));
+            _ => connection.child(muted("Connected.")),
+        };
 
         let provider = row.id.clone();
         let auto = row.auto;
-        let routing = card()
+        let routing = div()
             .p_5()
+            .border_t_1()
+            .border_color(col(BORDER))
             .flex()
             .items_center()
             .justify_between()
@@ -1018,7 +989,7 @@ impl Shell {
                     .flex_col()
                     .gap_1()
                     .child(section_title("Use in auto"))
-                    .child(muted("When off, model=auto skips this provider. Requests that name its models still work.").text_xs()),
+                    .child(muted("When off, Auto skips this provider. Requests that name its models still work.").text_size(px(13.))),
             )
             .child(switch("provider-auto", auto, !self.busy).when(!self.busy, |this| {
                 this.on_click(cx.listener(move |shell, _, _, cx| {
@@ -1031,28 +1002,28 @@ impl Shell {
         div()
             .flex()
             .flex_col()
-            .gap_4()
-            .child(summary)
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .when(self.compact, |this| this.flex_col().items_stretch())
-                    .gap_4()
-                    .child(connection.flex_1().min_w_0())
-                    .child(div().flex_1().min_w_0().flex().flex_col().gap_4().child(routing)),
-            )
+            .gap_6()
+            .child(card().flex().flex_col().child(connection).child(routing))
+            .children(self.render_logo_picker(&row.id, cx))
             .child(self.render_provider_models(&row.id, row.auto, row.kind == "api-key", cx))
             .into_any_element()
     }
 
     fn render_provider_models(&self, provider: &str, provider_auto: bool, checkable: bool, cx: &mut Context<Self>) -> Div {
         let check_id = provider.to_string();
+        let count = self.status.as_ref().map(|status| status.models.iter().filter(|model| model.provider == provider).count());
         let heading = div()
             .flex()
             .items_center()
             .justify_between()
-            .child(section_title("Models"))
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap_2()
+                    .child(section_title("Models"))
+                    .children(count.map(|count| data(count.to_string()).text_color(col(FAINT)))),
+            )
             .when(checkable, |this| {
                 this.child(button("provider-check-models", if self.busy { "Working…" } else { "Check models" }, Some(IconName::RefreshCw), Tone::Outline, !self.busy).when(!self.busy, |this| {
                     this.on_click(cx.listener(move |shell, _, _, cx| {
@@ -1062,7 +1033,7 @@ impl Shell {
                 }))
             });
         let Some(status) = &self.status else {
-            return card().p_5().flex().flex_col().gap_2().child(heading).child(muted("Run the API to see this provider's models."));
+            return div().flex().flex_col().gap_3().child(heading).child(empty_state(IconName::Cpu, "Models appear when the API runs", "Run the API to list this provider's models and how fast each one answers."));
         };
         let mut models: Vec<&str> = status.models.iter().filter(|model| model.provider == provider).map(|model| model.id.as_str()).collect();
         models.sort_by_key(|model| model_rank(status, model));
@@ -1078,7 +1049,7 @@ impl Shell {
                 (Activity::Inactive, "Unavailable")
             } else {
                 match stat.map(|stat| stat.last_outcome.as_str()) {
-                    Some("success") => (Activity::Active, "Working"),
+                    Some("success") => (Activity::Active, ""),
                     Some(_) => (Activity::Degraded, "Failing"),
                     None => (Activity::Unknown, "Not used yet"),
                 }
@@ -1087,16 +1058,16 @@ impl Shell {
             table_row()
                 .child(cell(0.).child(model.to_string()))
                 .when(!self.compact, |this| {
-                    this.child(cell(130.).text_color(col(MUTED)).child(stat.and_then(|stat| stat.latency_ms).map(|ms| format!("{:.1} s", ms as f64 / 1000.)).unwrap_or_else(|| "—".into())))
+                    this.child(cell(130.).child(data(stat.and_then(|stat| stat.latency_ms).map(|ms| duration_label(ms as i64)).unwrap_or_else(|| "—".into()))))
                         .child(cell(100.).text_color(col(MUTED)).child(if in_auto { "Yes" } else { "—" }))
                 })
-                .child(cell(if self.compact { 140. } else { 150. }).flex().child(labeled_badge(state, label)))
+                .child(cell(if self.compact { 140. } else { 150. }).flex().when(!label.is_empty(), |this| this.child(labeled_badge(state, label))))
         });
         div()
             .flex()
             .flex_col()
-            .gap_2()
-            .child(heading.child(muted(format!("{} model{}", models.len(), if models.len() == 1 { "" } else { "s" })).text_xs()))
+            .gap_3()
+            .child(heading)
             .child(
                 card()
                     .overflow_hidden()
@@ -1136,15 +1107,25 @@ impl Shell {
 
     fn render_settings(&self, cx: &mut Context<Self>) -> AnyElement {
         let section = |title: &'static str, hint: &'static str| {
-            card().p_5().flex().flex_col().gap_3().child(div().flex().flex_col().gap_1().child(section_title(title)).child(muted(hint).text_xs()))
+            card().p_5().flex().flex_col().gap_3().child(div().flex().flex_col().gap_1().child(section_title(title)).child(muted(hint).text_size(px(13.))))
         };
         let themes = [(ThemeChoice::Light, "Light", IconName::Sun), (ThemeChoice::Dark, "Dark", IconName::Moon), (ThemeChoice::System, "System", IconName::Monitor)];
-        let theme_row = div().flex().flex_wrap().gap_1().p_1().rounded_full().bg(col(CANVAS)).self_start().children(themes.into_iter().map(|(choice, label, name)| {
-            chip(SharedString::from(format!("theme-{label}")), self.theme == choice).child(div().text_size(px(15.)).child(name)).child(label).on_click(cx.listener(move |shell, _, _, cx| {
-                shell.set_theme(choice);
-                cx.notify();
-            }))
-        }));
+        let theme_index = themes.iter().position(|(choice, _, _)| *choice == self.theme).unwrap_or(0);
+        let theme_row = slider(
+            "theme",
+            theme_index,
+            116.,
+            col(HOVER),
+            themes
+                .into_iter()
+                .map(|(choice, label, name)| {
+                    segment(SharedString::from(format!("theme-{label}")), self.theme == choice).child(div().text_size(px(15.)).child(name)).child(label).on_click(cx.listener(move |shell, _, _, cx| {
+                        shell.set_theme(choice);
+                        cx.notify();
+                    }))
+                })
+                .collect(),
+        );
         let auto = self.auto_settings.clone();
         let order = auto.as_ref().map(|auto| auto.order.clone()).unwrap_or_default();
         let last = order.len().saturating_sub(1);
@@ -1157,7 +1138,6 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
                     .border_1()
                     .border_color(col(BORDER))
                     .text_size(px(14.))
@@ -1178,8 +1158,8 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(div().w(px(18.)).text_sm().font_weight(FontWeight::SEMIBOLD).text_color(col(MUTED)).child((index + 1).to_string()))
-                .child(provider_mark(id, 26.))
+                .child(pixel((index + 1).to_string()).w(px(18.)).text_color(col(MUTED)))
+                .child(self.mark(id, 26.))
                 .child(
                     div()
                         .id(SharedString::from(format!("chat-models-{id}")))
@@ -1189,8 +1169,8 @@ impl Shell {
                         .items_center()
                         .gap_2()
                         .cursor_pointer()
-                        .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(self.name_of(id)))
-                        .child(div().min_w_0().overflow_hidden().text_xs().text_color(col(MUTED)).child(chosen.as_deref().map(|model| model_label(id, model)).unwrap_or_else(|| "Fastest".into())))
+                        .child(pixel(self.name_of(id).to_uppercase()))
+                        .child(div().min_w_0().overflow_hidden().text_size(px(13.)).text_color(col(MUTED)).child(chosen.as_deref().map(|model| model_label(id, model)).unwrap_or_else(|| "Fastest".into())))
                         .child(div().text_size(px(14.)).text_color(col(MUTED)).child(if expanded { IconName::ChevronUp } else { IconName::ChevronDown }))
                         .on_click(cx.listener(move |shell, _, _, cx| {
                             shell.expanded_chat = if shell.expanded_chat.as_deref() == Some(toggle_id.as_str()) { None } else { Some(toggle_id.clone()) };
@@ -1219,7 +1199,7 @@ impl Shell {
                     .gap_2()
                     .pl(px(56.))
                     .child(div().flex().flex_wrap().gap_1().children(options))
-                    .children(models.is_empty().then(|| muted("Run the API to list this chat's models.").text_xs()))
+                    .children(models.is_empty().then(|| muted("Run the API to list this chat's models.").text_size(px(13.))))
             });
             div().flex().flex_col().gap_2().px_3().py_2().rounded_xl().bg(col(CANVAS)).child(header).children(choices)
         }).collect();
@@ -1230,7 +1210,7 @@ impl Shell {
                 .items_center()
                 .justify_between()
                 .gap_4()
-                .child(div().flex_1().min_w_0().flex().flex_col().gap_0p5().child(div().text_sm().font_weight(FontWeight::MEDIUM).child(title)).child(muted(description).text_xs()))
+                .child(div().flex_1().min_w_0().flex().flex_col().gap_0p5().child(pixel(title.to_uppercase())).child(muted(description).text_size(px(13.))))
                 .child(switch(SharedString::from(format!("agent-{name}")), on, !self.busy).when(!self.busy, |this| {
                     this.on_click(cx.listener(move |shell, _, _, cx| {
                         let name = name.clone();
@@ -1244,321 +1224,182 @@ impl Shell {
             .flex_col()
             .gap_4()
             .child(section("Theme", "Light, dark, or follow the system appearance.").child(theme_row))
-            .child(section("Web chat order", "model=auto tries the web chats from top to bottom, then the API models. Click a chat to pick the model it uses. Applies within about 30 seconds.").child(div().flex().flex_col().gap_2().children(order_rows).children(order.is_empty().then(|| muted("Loading…")))))
+            .child(section("Web chat order", "Auto tries the web chats from top to bottom, then the API models. Click a chat to pick the model it uses.").child(div().flex().flex_col().gap_2().children(order_rows).children(order.is_empty().then(|| muted("Loading…")))))
             .child(section("Coding agents", "Applied to requests from Claude Code, Codex, pi, OpenCode and other agents that send tools.").children(agent_rows))
+            .child(section("Connect an agent", "Points the agent at this gateway with every model and the Chrome browser tools.").child(
+                div().flex().flex_wrap().gap_2().children([("pi", "pi"), ("claude", "Claude Code"), ("opencode", "OpenCode"), ("codex", "Codex")].into_iter().map(|(agent, label)| {
+                    button(SharedString::from(format!("connect-{agent}")), label, None, Tone::Outline, !self.busy).when(!self.busy, |this| {
+                        this.on_click(cx.listener(move |shell, _, _, cx| {
+                            shell.run_command(cx, move |admin| admin.connect_agents(&[agent], true));
+                            cx.notify();
+                        }))
+                    })
+                })),
+            ))
             .into_any_element()
     }
 
-    fn render_accounts(&self, cx: &mut Context<Self>, keys_page: bool) -> AnyElement {
-        let compact = self.compact;
-        let states = self.status.as_ref().map(|status| status.accounts.as_slice()).unwrap_or_default();
-        let first_column = if keys_page { "Key" } else { "Account" };
-        let columns: Vec<(&'static str, f32)> = if compact {
-            vec![(first_column, 0.), ("Status", 150.), ("Action", 120.)]
-        } else {
-            vec![(first_column, 0.), ("Provider", 140.), ("Status", 150.), ("Failures", 100.), ("Action", 120.)]
+    fn key_badge(&self, account: &SavedAccount) -> Div {
+        let state = self.status.as_ref().and_then(|status| status.accounts.iter().find(|state| state.account_id == account.id && state.provider == account.provider));
+        let (activity, label) = match state.map(|state| state.status.as_str()) {
+            Some("healthy") => (Activity::Active, "Healthy".to_string()),
+            Some("cooldown") => (Activity::Degraded, "Cooling down".to_string()),
+            Some("quota_exhausted") => (Activity::Degraded, "Quota exhausted".to_string()),
+            Some(other) => (Activity::Inactive, other.replace('_', " ")),
+            None => (Activity::Unknown, "Saved".to_string()),
         };
-        let key_provider_ids = self.key_providers();
-        let listed: Vec<&SavedAccount> = self.saved.iter().filter(|account| key_provider_ids.contains(&account.provider) == keys_page).collect();
-        let saved_rows = listed.iter().map(|account| {
-            let state = states.iter().find(|state| state.account_id == account.id && state.provider == account.provider);
-            let (state_activity, state_label) = match state.map(|state| state.status.as_str()) {
-                Some("healthy") => (Activity::Active, "Healthy".to_string()),
-                Some("cooldown") => (Activity::Degraded, "Cooling down".to_string()),
-                Some("quota_exhausted") => (Activity::Degraded, "Quota exhausted".to_string()),
-                Some(other) => (Activity::Inactive, other.replace('_', " ")),
-                None => (Activity::Unknown, "Saved".to_string()),
-            };
-            let id = account.id.clone();
-            table_row()
-                .child(
-                    cell(0.)
-                        .flex()
-                        .items_center()
-                        .gap_2p5()
-                        .child(provider_mark(&account.provider, 26.))
-                        .child(div().flex().flex_col().child(account.email.clone()).child(muted(account.id.clone()).text_xs())),
-                )
-                .when(!compact, |this| this.child(cell(140.).text_color(col(MUTED)).child(self.name_of(&account.provider).to_string())))
-                .child(cell(150.).flex().child(labeled_badge(state_activity, state_label)))
-                .when(!compact, |this| {
-                    this.child(cell(100.).text_color(col(MUTED)).child(state.map(|state| state.consecutive_failures.to_string()).unwrap_or_else(|| "—".into())))
-                })
-                .child(cell(120.).child(
-                    button(SharedString::from(format!("remove-{}", account.id)), "Remove", Some(IconName::Trash), Tone::Danger, !self.busy).when(!self.busy, |this| {
-                        this.on_click(cx.listener(move |shell, _, _, cx| {
-                            let id = id.clone();
-                            shell.run_key_command(cx, move |cli| cli.remove(&id));
-                            cx.notify();
-                        }))
-                    }),
-                ))
-        });
-        let key_providers = self.key_providers();
-        let selected = self.selected_key_provider();
-        let provider_pills = key_providers.iter().map(|id| {
-            let active = selected.as_deref() == Some(id.as_str());
-            let value = id.clone();
-            div()
-                .id(SharedString::from(format!("key-provider-{id}")))
-                .flex()
-                .items_center()
-                .gap_2()
-                .h(px(32.))
-                .px_2p5()
-                .rounded_full()
-                .border_1()
-                .border_color(col(if active { PRIMARY } else { BORDER }))
-                .bg(col(if active { PRIMARY_SOFT } else { SURFACE }))
-                .text_sm()
-                .cursor_pointer()
-                .child(provider_mark(id, 20.))
-                .child(self.name_of(id).to_string())
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    shell.key_provider = Some(value.clone());
-                    cx.notify();
-                }))
-        });
-        let can_save_key = !self.busy && selected.is_some();
-        let blocked = self.browser_blocked();
-        let add_card = card()
-            .flex_1()
-            .min_w_0()
-            .p_5()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(div().flex().items_center().gap_2().child(div().text_size(px(18.)).child(IconName::Users)).child(section_title("Add account")))
-            .child(muted("Each account is its own browser profile. Sign it in to Google once, then use “Sign in with Google” on every web chat. Requests rotate between signed-in accounts.").text_xs())
-            .child(Input::new(&self.profile_name))
-            .child(
-                div().flex().justify_end().child(
-                    button("add-profile", if self.busy { "Working…" } else { "Add account" }, Some(IconName::Users), Tone::Primary, !self.busy).when(!self.busy, |this| {
-                        this.on_click(cx.listener(|shell, _, window, cx| {
-                            shell.add_profile(window, cx);
-                            cx.notify();
-                        }))
-                    }),
-                ),
-            );
-        let profile_cards = self.profiles.iter().map(|profile| {
-            let signed = profile.chats.iter().filter(|chat| chat.signed_in == Some(true)).count();
-            let all = profile.chats.len();
-            let connect_id = profile.id.clone();
-            let check_id = profile.id.clone();
-            let collect_id = profile.id.clone();
-            let remove_id = profile.id.clone();
-            card()
-                .w(px(if compact { 320. } else { 390. }))
-                .flex_none()
-                .p_5()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2p5()
-                        .child(
-                            div()
-                                .size(px(34.))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_full()
-                                .bg(col(PRIMARY_SOFT))
-                                .text_color(col(PRIMARY))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(profile.label.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(div().font_weight(FontWeight::SEMIBOLD).child(profile.label.clone()))
-                                .child(muted(format!("{signed} of {all} chats signed in")).text_xs()),
-                        ),
-                )
-                .child(div().flex().flex_wrap().gap_2().children(profile.chats.iter().map(|chat| {
-                    let state = match chat.signed_in {
-                        Some(true) => Activity::Active,
-                        Some(false) => Activity::Inactive,
-                        None => Activity::Unknown,
-                    };
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .px_2()
-                        .py_1()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(col(BORDER))
-                        .text_xs()
-                        .child(provider_mark(&chat.id, 18.))
-                        .child(self.name_of(&chat.id).trim_end_matches(" Chat").to_string())
-                        .child(status_dot(state))
-                })))
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(button(SharedString::from(format!("connect-{}", profile.id)), "Connect chats", Some(IconName::LogIn), if signed < all { Tone::Primary } else { Tone::Outline }, !blocked).when(!blocked, |this| {
-                            this.on_click(cx.listener(move |shell, _, _, cx| {
-                                let id = connect_id.clone();
-                                shell.message = Some((true, "Sign in to Google and every chat tab in the opened window, then close it.".into()));
-                                shell.run_command(cx, move |cli| cli.connect_profile(&id));
-                                cx.notify();
-                            }))
-                        }))
-                        .child(button(SharedString::from(format!("check-{}", profile.id)), "Check", Some(IconName::RefreshCw), Tone::Outline, !blocked).when(!blocked, |this| {
-                            this.on_click(cx.listener(move |shell, _, _, cx| {
-                                let id = check_id.clone();
-                                shell.run_command(cx, move |cli| cli.check_profile(&id));
-                                cx.notify();
-                            }))
-                        }))
-                        .child(button(SharedString::from(format!("collect-{}", profile.id)), "Auto-collect keys", Some(IconName::KeyRound), Tone::Outline, !blocked).when(!blocked, |this| {
-                            this.on_click(cx.listener(move |shell, _, _, cx| {
-                                let id = collect_id.clone();
-                                shell.message = Some((true, "Signing in to your chats and dashboards, then collecting API keys. This can take several minutes.".into()));
-                                shell.run_key_command(cx, move |cli| cli.auto_collect(&id));
-                                cx.notify();
-                            }))
-                        }))
-                        .children((profile.id != "default").then(|| {
-                            button(SharedString::from(format!("remove-profile-{}", profile.id)), "Remove", Some(IconName::Trash), Tone::Danger, !self.busy).when(!self.busy, |this| {
-                                this.on_click(cx.listener(move |shell, _, _, cx| {
-                                    let id = remove_id.clone();
-                                    shell.run_command(cx, move |cli| cli.remove_profile(&id));
-                                    cx.notify();
-                                }))
-                            })
-                        })),
-                )
-        });
-        let key_card = card()
-            .flex_1()
-            .min_w_0()
-            .p_5()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(div().flex().items_center().gap_2().child(div().text_size(px(18.)).child(IconName::KeyRound)).child(section_title("API keys")))
-            .child(muted("Pick a provider. The key is checked and stored encrypted.").text_xs())
-            .child(div().flex().flex_wrap().gap_2().children(provider_pills).children(key_providers.is_empty().then(|| muted("Loading providers…"))))
-            .child(Input::new(&self.api_key))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .justify_between()
-                    .gap_2()
-                    .children(selected.clone().and_then(|provider| self.key_page(&provider).map(|url| (provider, url))).map(|(provider, url)| {
-                        button("get-key", format!("Get {} key", self.name_of(&provider)), Some(IconName::ExternalLink), Tone::Outline, true).on_click(cx.listener(move |shell, _, _, cx| {
-                            shell.open_link(&url);
-                            cx.notify();
-                        }))
-                    }))
-                    .child(
-                        button("harvest-keys", if self.busy { "Working…" } else { "Get API keys automatically" }, None, Tone::Outline, !self.browser_blocked())
-                            .when(!self.browser_blocked(), |this| this.on_click(cx.listener(|shell, _, _, cx| {
-                                shell.run_key_command(cx, |cli| cli.harvest());
-                                cx.notify();
-                            }))),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        button("add-key", if self.busy { "Working…" } else { "Save key" }, Some(IconName::KeyRound), Tone::Primary, can_save_key).when(can_save_key, |this| {
-                            this.on_click(cx.listener(|shell, _, window, cx| {
-                                shell.add_api_key(window, cx);
-                                cx.notify();
-                            }))
-                        }),
-                    ),
-            );
-        let total = listed.len();
-        if !keys_page {
-            return div()
-                .flex()
-                .flex_col()
-                .gap_4()
-                .child(add_card)
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(div().flex().items_center().justify_between().child(section_title("Browser accounts")).child(muted(format!("{} account{}", self.profiles.len(), if self.profiles.len() == 1 { "" } else { "s" })).text_xs()))
-                        .child(div().flex().flex_wrap().gap_4().children(profile_cards))
-                        .children(blocked.then(|| muted("Connecting and checking open the account's browser profile. Stop the API first, because it uses the same profiles.").text_xs())),
-                )
-                .children((total > 0).then(|| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(section_title("Saved accounts"))
-                        .child(card().overflow_hidden().child(table_header(&columns)).children(saved_rows))
-                }))
-                .into_any_element();
-        }
+        labeled_badge(activity, label)
+    }
+
+    fn selected_row(&self) -> Option<&ProviderOverview> {
+        let id = self.selected_provider.as_deref()?;
+        self.overview.iter().find(|row| row.id == id)
+    }
+
+    fn render_provider_subtitle(&self, row: &ProviderOverview) -> Div {
+        let live = self.live(&row.id);
+        let state = activity(row, live);
+        let text = if state == Activity::NotConnected { "No API key yet. Get a free key and paste it below.".to_string() } else { detail(row, live) };
+        div().flex().items_center().gap_2().child(status_badge(state)).child(muted(text))
+    }
+
+    fn render_provider_actions(&self, row: &ProviderOverview, cx: &mut Context<Self>) -> Div {
+        let state = activity(row, self.live(&row.id));
         div()
             .flex()
-            .flex_col()
-            .gap_4()
-            .children(self.registry_locked().then(|| {
-                let locked_keyring = self.secret == SecretState::Locked;
-                card()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .p_5()
-                    .bg(col(WARNING_SOFT))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(section_title(if locked_keyring { "Saved keys are locked" } else { "API keys are locked" }))
-                            .child(muted(if locked_keyring {
-                                "The available encryption secret cannot open the saved keys. Unlock the system keyring or restore the original ACCOUNTS_SECRET, then check again. If the secret is lost, bun run account init --reset backs up the encrypted vault so you can add your API keys again."
-                            } else {
-                                "Create an encryption secret in the system keyring so API keys can be saved. Restart the API afterwards."
-                            }).text_xs()),
-                    )
-                    .child(if locked_keyring {
-                        button("refresh-secret", if self.busy { "Checking…" } else { "Check again" }, Some(IconName::RefreshCw), Tone::Primary, !self.busy).when(!self.busy, |this| {
+            .gap_2()
+            .children(row.custom.then(|| {
+                let id = row.id.clone();
+                button("provider-remove-custom", "Remove provider", Some(IconName::Trash), Tone::Danger, !self.busy).when(!self.busy, |this| {
+                    this.on_click(cx.listener(move |shell, _, _, cx| {
+                        let id = id.clone();
+                        shell.selected_provider = None;
+                        shell.page = Page::Providers;
+                        shell.run_key_command(cx, move |cli| cli.remove_custom(&id));
+                        cx.notify();
+                    }))
+                })
+            }))
+            .children(row.url.clone().filter(|_| row.kind == "api-key" && !row.custom).map(|url| {
+                button("provider-get-key", "Get API key", Some(IconName::ExternalLink), if state == Activity::NotConnected { Tone::Primary } else { Tone::Outline }, true).on_click(cx.listener(move |shell, _, _, cx| {
+                    shell.open_link(&url);
+                    cx.notify();
+                }))
+            }))
+    }
+
+    fn render_secret_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.registry_locked() {
+            return None;
+        }
+        let locked_keyring = self.secret == SecretState::Locked;
+        Some(
+            card()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_4()
+                .p_5()
+                .bg(col(HOVER))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(section_title(if locked_keyring { "Saved keys are locked" } else { "API keys are locked" }))
+                        .child(muted(if locked_keyring {
+                            "The current encryption secret cannot open the saved keys. Unlock the system keyring, then check again. Reset keys backs up the locked keys and starts a new vault."
+                        } else {
+                            "Create an encryption secret in the system keyring so API keys can be saved."
+                        })),
+                )
+                .child(if locked_keyring {
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(button("reset-secret", "Reset keys", None, Tone::Danger, !self.busy).when(!self.busy, |this| {
+                            this.on_click(cx.listener(|shell, _, _, cx| {
+                                shell.run_command(cx, |admin| admin.init_secret());
+                                cx.notify();
+                            }))
+                        }))
+                        .child(button("refresh-secret", if self.busy { "Checking…" } else { "Check again" }, Some(IconName::RefreshCw), Tone::Primary, !self.busy).when(!self.busy, |this| {
                             this.on_click(cx.listener(|shell, _, _, cx| {
                                 shell.refresh(cx);
                             }))
-                        })
-                    } else {
-                        button("init-secret", "Create secret", Some(IconName::KeyRound), Tone::Primary, !self.busy).when(!self.busy, |this| {
-                            this.on_click(cx.listener(|shell, _, _, cx| {
-                                shell.run_command(cx, |cli| cli.init_secret());
-                                cx.notify();
-                            }))
-                        })
-                    })
-            }))
-            .child(key_card)
+                        }))
+                } else {
+                    div().child(button("init-secret", "Create secret", Some(IconName::KeyRound), Tone::Primary, !self.busy).when(!self.busy, |this| {
+                        this.on_click(cx.listener(|shell, _, _, cx| {
+                            shell.run_command(cx, |cli| cli.init_secret());
+                            cx.notify();
+                        }))
+                    }))
+                }),
+        )
+    }
+
+    fn render_new_logo(&self, cx: &mut Context<Self>) -> Div {
+        let name = self.custom_name.read(cx).value().to_string();
+        let named = !name.trim().is_empty();
+        let rows = self.new_logo.unwrap_or_else(|| glyph::monogram(&name));
+        let color = if self.new_logo.is_some() || named { col(TEXT) } else { col(FAINT) };
+        div()
+            .flex()
+            .items_center()
+            .gap_4()
+            .child(self.logo_drop_tile("new-logo-drop", rows, color, home::LogoTarget::NewProvider, 56., cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child("Logo"))
+                    .child(muted(if self.new_logo.is_some() { "Drawn from your picture." } else { "Optional. Paste a picture, choose a file or drop it on the tile; the first letter otherwise." }).text_size(px(13.))),
+            )
+            .when(self.new_logo.is_some(), |this| {
+                this.child(button("new-logo-clear", "Use the letter", None, Tone::Outline, true).on_click(cx.listener(|shell, _, _, cx| {
+                    shell.new_logo = None;
+                    cx.notify();
+                })))
+            })
+            .child(self.logo_buttons("new-logo", home::LogoTarget::NewProvider, cx))
+    }
+
+    fn render_providers(&self, cx: &mut Context<Self>) -> AnyElement {
+        let width = home::key_width(self.content_width);
+        let (ready, available): (Vec<&ProviderOverview>, Vec<&ProviderOverview>) = self.overview.iter().partition(|row| activity(row, self.live(&row.id)) != Activity::NotConnected);
+        let group = |title: &'static str, rows: Vec<&ProviderOverview>, cx: &mut Context<Self>| {
+            (!rows.is_empty()).then(|| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(div().flex().items_baseline().gap_2().child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(title)).child(div().text_size(px(14.)).text_color(col(FAINT)).child(rows.len().to_string())))
+                    .child(div().flex().flex_wrap().gap(px(home::GAP)).children(rows.into_iter().map(|row| self.provider_key(row, cx).w(px(width)).flex_none())))
+            })
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_8()
+            .children(self.render_secret_banner(cx))
+            .children(group("Connected", ready, cx))
+            .children(group("Add a provider", available, cx))
+            .children(self.overview.is_empty().then(|| empty_state(IconName::LayoutGrid, "Loading providers", "The list appears in a moment.")))
             .child(
                 card()
-                    .p_5()
+                    .p_6()
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(section_title("Custom provider"))
-                    .child(muted("Any OpenAI-compatible API: Ollama, LM Studio, vLLM, a company proxy. Use https://, or http:// for localhost. Its models show up as name/model and join auto as a fallback.").text_xs())
+                    .child(section_title("Your own provider"))
+                    .child(muted("Any OpenAI-compatible API: Ollama, LM Studio, vLLM, a company proxy. Use https://, or http:// for localhost. Its models show up as name/model and join auto as a fallback.").text_size(px(13.)))
                     .child(div().flex().gap_3().when(self.compact, |this| this.flex_col()).child(div().flex_1().child(Input::new(&self.custom_name))).child(div().flex_1().child(Input::new(&self.custom_url))))
                     .child(Input::new(&self.custom_key))
+                    .child(self.render_new_logo(cx))
                     .child(div().flex().justify_end().child(button("add-custom", if self.busy { "Working…" } else { "Add provider" }, Some(IconName::Plus), Tone::Primary, !self.busy).when(!self.busy, |this| {
                         this.on_click(cx.listener(|shell, _, window, cx| {
                             shell.add_custom_provider(window, cx);
@@ -1566,45 +1407,25 @@ impl Shell {
                         }))
                     }))),
             )
-            .child(section_title("Saved keys"))
-            .child(
-                card()
-                    .overflow_hidden()
-                    .child(table_header(&columns))
-                    .children(saved_rows)
-                    .children((total == 0).then(|| table_row().child(muted("No saved keys yet")))),
-            )
-            .child(muted(format!("Showing {total} saved key{}", if total == 1 { "" } else { "s" })).text_xs())
             .into_any_element()
     }
 
     fn render_request_stats(&self, status: &GatewayStatus) -> Div {
         let summary = summarize_requests(&status.requests);
         let online = status.providers.iter().filter(|provider| provider.available).count();
-        let divider = || div().w(px(1.)).my_4().bg(col(BORDER));
-        card()
+        div()
             .flex()
             .flex_wrap()
+            .gap_4()
             .child(stat_tile("Requests", summary.total.to_string(), None))
-            .child(divider())
             .child(stat_tile("Success rate", summary.success_percent.map(|percent| format!("{percent}%")).unwrap_or_else(|| "—".into()), None))
-            .child(divider())
-            .child(stat_tile("Median first answer", summary.median_latency_ms.map(|ms| format!("{:.1} s", ms as f64 / 1000.)).unwrap_or_else(|| "—".into()), None))
-            .child(divider())
+            .child(stat_tile("Median first answer", summary.median_latency_ms.map(duration_label).unwrap_or_else(|| "—".into()), None))
             .child(stat_tile("Providers online", format!("{online}"), Some((format!("of {}", status.providers.len()), MUTED))))
     }
 
     fn render_requests(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(status) = &self.status else {
-            return card()
-                .p_6()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap_2()
-                .child(icon(IconName::Activity, GRAY))
-                .child(muted("Start the API to see requests."))
-                .into_any_element();
+            return empty_state(IconName::Activity, "No requests yet", "Run the API and point a client at it. Every request and where it was routed shows up here.").into_any_element();
         };
         let compact = self.compact;
         let now = now_ms();
@@ -1620,9 +1441,9 @@ impl Shell {
             let active = filter == id;
             let key = id.clone().unwrap_or_else(|| "all".into());
             chip(SharedString::from(format!("filter-{key}")), active)
-                .children(id.as_deref().map(|provider| provider_mark(provider, 20.)))
-                .child(label)
-                .child(div().text_xs().text_color(col(MUTED)).child(count.to_string()))
+                .children(id.as_deref().map(|provider| self.mark(provider, 16.)))
+                .child(label.to_uppercase())
+                .child(data(count.to_string()).text_size(px(11.)).text_color(col(FAINT)))
                 .on_click(cx.listener(move |shell, _, _, cx| {
                     shell.request_filter = id.clone();
                     cx.notify();
@@ -1650,9 +1471,9 @@ impl Shell {
                     shell.toggle_request(&clicked, cx);
                     cx.notify();
                 }))
-                .child(cell(if compact { 90. } else { 110. }).text_color(col(MUTED)).child(relative_time(request.created_at, now)))
+                .child(cell(if compact { 90. } else { 110. }).child(data(relative_time(request.created_at, now))))
                 .when(!compact, |this| {
-                    this.child(cell(150.).flex().items_center().gap_2().child(provider_mark(&request.provider, 20.)).child(self.name_of(&request.provider).to_string()))
+                    this.child(cell(150.).flex().items_center().gap_2().child(self.mark(&request.provider, 20.)).child(self.name_of(&request.provider).to_string()))
                 })
                 .child(
                     cell(0.)
@@ -1663,15 +1484,15 @@ impl Shell {
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .when(compact, |this| this.child(provider_mark(&request.provider, 18.)))
+                                .when(compact, |this| this.child(self.mark(&request.provider, 18.)))
                                 .child(request.model.clone()),
                         )
-                        .children(request.error.clone().map(|error| div().text_xs().text_color(col(RED)).child(error.chars().take(120).collect::<String>()))),
+                        .children(request.error.clone().map(|error| div().text_size(px(13.)).text_color(col(PRIMARY)).child(error.chars().take(120).collect::<String>()))),
                 )
                 .when(!compact, |this| {
-                    this.child(cell(100.).text_color(col(MUTED)).child(request.latency_ms.map(|latency| format!("{latency} ms")).unwrap_or_else(|| "—".into())))
+                    this.child(cell(100.).child(data(request.latency_ms.map(|ms| duration_label(ms as i64)).unwrap_or_else(|| "—".into()))))
                 })
-                .child(cell(if compact { 120. } else { 130. }).flex().child(labeled_badge(if ok { Activity::Active } else { Activity::Inactive }, if ok { "Success" } else { "Failed" })));
+                .child(cell(if compact { 120. } else { 130. }).flex().when(!ok, |this| this.child(labeled_badge(Activity::Inactive, "Failed"))));
             std::iter::once(row.into_any_element()).chain(open.then(|| self.render_decision().into_any_element()))
         });
         div()
@@ -1687,7 +1508,7 @@ impl Shell {
                     .children(rows)
                     .children(visible.is_empty().then(|| table_row().child(muted("No requests yet")))),
             )
-            .child(muted(format!("Showing {} requests", visible.len())).text_xs())
+            .child(muted(format!("Showing {} requests", visible.len())).text_size(px(13.)))
             .into_any_element()
     }
 }
@@ -1699,7 +1520,7 @@ fn main() {
         if let Err(error) = cx.text_system().add_fonts(assets::fonts()) {
             eprintln!("Failed to load fonts: {error}");
         }
-        Theme::global_mut(cx).font_family = assets::FONT_FAMILY.into();
+        style_theme(Theme::global_mut(cx));
         let bounds = Bounds::centered(None, size(px(1180.), px(760.)), cx);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         cx.spawn(async move |cx| {
@@ -1717,4 +1538,21 @@ fn main() {
         })
         .detach();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{start_view, Page};
+
+    #[test]
+    fn opens_the_page_named_in_the_environment() {
+        assert!(matches!(start_view(None), (Page::Home, None)));
+        assert!(matches!(start_view(Some("settings")), (Page::Settings, None)));
+        assert!(matches!(start_view(Some("api-keys")), (Page::Providers, None)));
+        assert!(matches!(start_view(Some("requests")), (Page::Requests, None)));
+        assert!(matches!(start_view(Some("accounts")), (Page::Home, None)));
+        assert!(matches!(start_view(Some("provider:nvidia")), (Page::Provider, Some(id)) if id == "nvidia"));
+        assert!(matches!(start_view(Some("provider:")), (Page::Home, None)));
+        assert!(matches!(start_view(Some("nonsense")), (Page::Home, None)));
+    }
 }

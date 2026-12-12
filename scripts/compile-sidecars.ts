@@ -2,11 +2,8 @@
 
 import { join } from 'node:path';
 
-import { playwrightJsonPlugin } from '../src/cli/sidecar-build.ts';
-
 const SIDECARS = [
   { name: 'freeapi-gateway', entry: 'src/unified/server.ts' },
-  { name: 'freeapi-accounts', entry: 'scripts/accounts.ts' },
 ];
 
 export async function compileSidecars(target: string, triple: string, outdir: string) {
@@ -17,9 +14,7 @@ export async function compileSidecars(target: string, triple: string, outdir: st
     const outfile = join(outdir, `${sidecar.name}-${triple}${ext}`);
     const result = await Bun.build({
       entrypoints: [join(root, sidecar.entry)],
-      external: ['chromium-bidi/*'],
       compile: { target: target as Bun.Build.CompileTarget, outfile },
-      plugins: [playwrightJsonPlugin],
     });
     if (!result.success) throw new AggregateError(result.logs, `Failed to compile ${sidecar.entry}`);
     console.log(`Sidecar: ${outfile}`);

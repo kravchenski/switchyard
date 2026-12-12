@@ -17,15 +17,14 @@
         "auto": { "name": "Auto (fallback chain)", "family": "auto", "tool_call": true, "cost": { "input": 0, "output": 0 } },
         "qwen3.7-plus": { "name": "Qwen 3.7 Plus", "family": "qwen", "tool_call": true, "cost": { "input": 0, "output": 0 } },
         "qwen3-coder-plus": { "name": "Qwen3 Coder Plus", "family": "qwen", "tool_call": true, "cost": { "input": 0, "output": 0 } },
-        "glm-chat": { "name": "GLM (Z.ai web chat)", "family": "glm", "tool_call": true, "cost": { "input": 0, "output": 0 } },
-        "kimi-chat": { "name": "Kimi (kimi.ai web chat)", "family": "kimi", "tool_call": true, "cost": { "input": 0, "output": 0 } },
         "deepseek-default": { "name": "DeepSeek Default", "family": "deepseek", "tool_call": true, "cost": { "input": 0, "output": 0 } },
         "deepseek-expert": { "name": "DeepSeek Expert", "family": "deepseek", "tool_call": true, "cost": { "input": 0, "output": 0 } },
         "deepseek-search": { "name": "DeepSeek Search", "family": "deepseek", "tool_call": true, "cost": { "input": 0, "output": 0 } },
-        "moonshotai/kimi-k3": { "name": "Kimi K3 (NVIDIA)", "family": "kimi", "tool_call": true, "cost": { "input": 0, "output": 0 } },
-        "z-ai/glm-5.3": { "name": "GLM 5.3 (NVIDIA)", "family": "glm", "tool_call": true, "cost": { "input": 0, "output": 0 } },
-        "deepseek-ai/deepseek-v4.1-flash": { "name": "DeepSeek V4.1 Flash (NVIDIA)", "family": "nvidia", "tool_call": true, "cost": { "input": 0, "output": 0 } },
-        "moonshotai/kimi-k2.6": { "name": "Kimi K2.6 (NVIDIA)", "family": "nvidia", "tool_call": true, "cost": { "input": 0, "output": 0 } }
+        "moonshotai/kimi-k3.1-pro": { "name": "Kimi K3.1 Pro (NVIDIA)", "family": "kimi", "tool_call": true, "cost": { "input": 0, "output": 0 } },
+        "z-ai/glm-5.3-flash": { "name": "GLM 5.3 Flash (NVIDIA)", "family": "glm", "tool_call": true, "cost": { "input": 0, "output": 0 } },
+        "minimaxai/minimax-m3.1-flash": { "name": "MiniMax M3.1 Flash (NVIDIA)", "family": "minimax", "tool_call": true, "cost": { "input": 0, "output": 0 } },
+        "nvidia/nemotron-3-ultra-550b-a55b": { "name": "Nemotron 3 Ultra (NVIDIA)", "family": "nemotron", "tool_call": true, "cost": { "input": 0, "output": 0 } },
+        "mistralai/mistral-large-4-1t-a52b": { "name": "Mistral Large 4 (NVIDIA)", "family": "mistral", "tool_call": true, "cost": { "input": 0, "output": 0 } }
       }
     }
   },

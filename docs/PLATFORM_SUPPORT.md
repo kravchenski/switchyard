@@ -14,31 +14,9 @@ Use the same commands in Bash, zsh, PowerShell, and Command Prompt:
 
 ```text
 bun install
-bun run start:full
-bun run start:deepseek:full
-bun run start:full -- --check-only
-bun run setup:agents -- --dry-run
-bun run setup:pi
+bun run start
+bun run start:deepseek
 ```
-
-## Browser Discovery
-
-DeepSeek authentication and the web chats (GLM, Kimi) automatically search common installations of:
-
-- Google Chrome
-- Chromium
-- Microsoft Edge
-- Brave
-
-Standard Linux, macOS, and Windows install paths are supported. Override
-discovery when needed:
-
-```text
-CHROME_PATH=/path/to/browser
-```
-
-Provider-specific browser paths take priority only for their registration flow.
-Headless-only Chromium is never selected for interactive login.
 
 ## Docker
 

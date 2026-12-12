@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { KeyPool, parseKeyList } from '../src/core/accounts/key-pool.ts';
-import { buildOverview } from '../src/cli/overview.ts';
+import { buildOverview } from '../src/core/accounts/overview.ts';
 import { collectChunks } from '../src/core/streaming/sse.ts';
 import { API_KEY_PROVIDERS, apiKeyProvider, createApiProvider } from '../src/providers/catalog.ts';
 
@@ -76,10 +76,10 @@ describe('providers with several keys', () => {
     const fetchFn = (async (_url: string, init: RequestInit = {}) => {
       const key = String((init.headers as Record<string, string>).Authorization).replace('Bearer ', '');
       used.push(key);
-      return key === 'bad' ? new Response('no', { status: 401 }) : Response.json({ data: [{ id: 'llama' }] });
+      return key === 'bad' ? new Response('no', { status: 401 }) : Response.json({ data: [{ id: 'glm-5.3' }] });
     }) as unknown as typeof fetch;
     const provider = createApiProvider(apiKeyProvider('groq')!, { env: { GROQ_API_KEY: 'bad,good' }, fetch: fetchFn });
-    expect(await provider.listModels()).toEqual(['groq/llama']);
+    expect(await provider.listModels()).toEqual(['groq/glm-5.3']);
     expect(used).toEqual(['bad', 'good']);
   });
 
@@ -105,7 +105,7 @@ describe('providers with several keys', () => {
   test('says the key was rejected instead of rate limited and fails with an auth error', async () => {
     const rejected = createApiProvider(apiKeyProvider('nvidia')!, { env: { NVIDIA_API_KEY: 'dead' }, fetch: upstream({ dead: 403 }).fetchFn });
     await expect(rejected.stream({ model: 'nvidia/model', messages: [] })).rejects.toMatchObject({ kind: 'auth' });
-    expect(rejected.health()).toEqual({ available: false, reason: 'NVIDIA rejected the API key; replace it on the provider page of the desktop app or run: bun run account add nvidia --api-key' });
+    expect(rejected.health()).toEqual({ available: false, reason: 'NVIDIA rejected the API key; replace it on the provider page of the desktop app' });
     await expect(rejected.stream({ model: 'nvidia/model', messages: [] })).rejects.toMatchObject({ kind: 'auth', message: expect.stringContaining('rejected the API key') });
   });
 
@@ -121,8 +121,6 @@ describe('providers with several keys', () => {
       credentials: () => [{ id: 'groq-1', provider: 'groq', email: 'main', password: '', method: 'api-key', token: 's1' }],
       deepseekAccounts: () => [],
       accountStates: () => [],
-      signIn: () => undefined,
-      webSites: [],
       apiKeyProviders: API_KEY_PROVIDERS,
     });
     expect(rows.find(row => row.id === 'groq')?.detail).toBe('3 API keys (2 environment, 1 saved), rotated on limits');

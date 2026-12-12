@@ -9,6 +9,7 @@ gpui-kit = "=0.6.6"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 ureq = { version = "3.4", features = ["json"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico"] }
 
 [profile.dev]
 opt-level = 1
@@ -32,7 +33,7 @@ license-file = "../LICENSE"
 out-dir = "target/packages"
 binaries-dir = "target/release"
 binaries = [{ path = "freeapi-desktop", main = true }]
-external-binaries = ["target/sidecars/freeapi-gateway", "target/sidecars/freeapi-accounts"]
+external-binaries = ["target/sidecars/freeapi-gateway"]
 icons = ["assets/icons/icon-32.png", "assets/icons/icon-128.png", "assets/icons/icon-256.png", "assets/icons/icon-512.png"]
 
 [package.metadata.packager.deb]

@@ -80,8 +80,8 @@ export class CredentialStore {
   private requireSecret() {
     const secret = typeof this.secret === 'function' ? this.secret() : this.secret;
     if (!secret) {
-      if (fs.existsSync(this.file)) throw new Error('Saved credentials are locked: restore the original ACCOUNTS_SECRET or run: bun run account init --reset (backs up the encrypted vault; API keys must be added again)');
-      throw new Error('ACCOUNTS_SECRET is not set; run: bun run account init');
+      if (fs.existsSync(this.file)) throw new Error('Saved credentials are locked: restore the original ACCOUNTS_SECRET or reset the keys in the desktop app (backs up the encrypted vault; API keys must be added again)');
+      throw new Error('ACCOUNTS_SECRET is not set; restart the desktop app to create one');
     }
     return secret;
   }

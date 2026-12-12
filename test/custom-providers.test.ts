@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runAccountsCommand, type AccountsCliDeps } from '../src/cli/accounts.ts';
 import { ProviderRegistry } from '../src/core/providers/registry.ts';
 import { apiKeyProvider, createApiProvider, setCustomProviders } from '../src/providers/catalog.ts';
 import { customProviderDefinition, readCustomProviders, validateCustomProvider, type CustomProvider } from '../src/providers/custom.ts';
@@ -50,46 +49,5 @@ describe('custom providers', () => {
       setCustomProviders([]);
     }
     expect(apiKeyProvider('my-lab')).toBeUndefined();
-  });
-});
-
-describe('accounts CLI custom command', () => {
-  function cli() {
-    const lines: string[] = [];
-    let providers: CustomProvider[] = [];
-    const deps: AccountsCliDeps = {
-      store: { list: () => [], addApiKey: () => { throw new Error('unused'); }, remove: () => false },
-      askHidden: async () => '',
-      log: line => lines.push(line),
-      customProviders: {
-        list: () => providers,
-        add: input => {
-          const added = validateCustomProvider(input, id => providers.some(provider => provider.id === id));
-          providers = [...providers, added];
-          return added;
-        },
-        remove: id => {
-          const before = providers.length;
-          providers = providers.filter(provider => provider.id !== id);
-          return providers.length < before;
-        },
-      },
-    };
-    return { lines, deps };
-  }
-
-  test('adds, lists and removes a provider', async () => {
-    const { lines, deps } = cli();
-    expect(await runAccountsCommand(['custom'], deps)).toBe(0);
-    expect(await runAccountsCommand(['custom', 'add', 'lab', '--url', 'https://llm.example.com/v1', '--name', 'Lab'], deps)).toBe(0);
-    expect(await runAccountsCommand(['custom'], deps)).toBe(0);
-    expect(await runAccountsCommand(['custom', 'remove', 'lab'], deps)).toBe(0);
-    expect(lines).toEqual(['No custom providers', 'Added custom provider lab (https://llm.example.com/v1)', 'lab\tLab\thttps://llm.example.com/v1', 'Removed custom provider lab']);
-  });
-
-  test('refuses a missing URL and an unknown provider', async () => {
-    const { deps } = cli();
-    await expect(runAccountsCommand(['custom', 'add', 'lab'], deps)).rejects.toThrow('Usage: bun run account custom add');
-    await expect(runAccountsCommand(['custom', 'remove', 'ghost'], deps)).rejects.toThrow('Unknown custom provider: ghost');
   });
 });

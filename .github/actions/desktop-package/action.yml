@@ -78,7 +78,6 @@ runs:
         trap 'mv "$RUNNER_TEMP/node_modules" node_modules' EXIT
         work="$RUNNER_TEMP/sidecar-check"
         mkdir -p "$work"
-        SESSION_DIR="$work/session" DATA_DIR="$work" "desktop/target/sidecars/freeapi-accounts-$TRIPLE" --json > /dev/null
         UNIFIED_PORT=3290 SESSION_DIR="$work/session" DATA_DIR="$work" MODEL_REFRESH_MINUTES=0 \
           "desktop/target/sidecars/freeapi-gateway-$TRIPLE" > "$work/gateway.log" 2>&1 &
         pid=$!
@@ -108,6 +107,18 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
       run: perl -pi -e 's/^version = ".*"/version = "$ENV{VERSION}"/ if $. < 6' desktop/Cargo.toml
+
+    - name: Fetch AppRun executable by every user
+      if: runner.os == 'Linux' && contains(inputs.formats, 'appimage')
+      shell: bash
+      env:
+        TRIPLE: ${{ inputs.triple }}
+      run: |
+        arch=${TRIPLE%%-*}
+        tools="$HOME/.cache/.cargo-packager/AppImage"
+        mkdir -p "$tools"
+        curl -fsSL --retry 3 -o "$tools/AppRun-$arch" "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
+        chmod 755 "$tools/AppRun-$arch"
 
     - name: Package
       shell: bash

@@ -4,8 +4,9 @@ const pow = await import('../src/providers/deepseek/pow.ts');
 mock.module('../src/providers/deepseek/pow.ts', () => ({ ...pow, solveDeepSeekPow: async () => 'pow' }));
 
 import { completionRejection, deepSeekCompletion, fileStatuses, uploadedFileId } from '../src/providers/deepseek/client.ts';
-import { setDeepSeekFetch } from '../src/providers/deepseek/bridge.ts';
 import { createDeepSeekProvider } from '../src/providers/deepseek/provider.ts';
+
+const realFetch = globalThis.fetch;
 
 describe('DeepSeek images', () => {
   test('reads the uploaded file id from the usual answer shapes', () => {
@@ -30,12 +31,12 @@ describe('DeepSeek images', () => {
   });
 
   test('reports an expired account token as an auth error', async () => {
-    setDeepSeekFetch(async () => Response.json({ code: 40003, msg: 'Authorization Failed (invalid token)', data: null }));
+    globalThis.fetch = (async () => Response.json({ code: 40003, msg: 'Authorization Failed (invalid token)', data: null })) as unknown as typeof fetch;
     try {
       await expect(deepSeekCompletion({ messages: [{ role: 'user', content: 'hi' }], conversationId: `expired-${Date.now()}`, account: { id: 'env', token: 'expired', cookies: [] } }))
-        .rejects.toMatchObject({ kind: 'auth', message: expect.stringContaining('bun run auth:deepseek') });
+        .rejects.toMatchObject({ kind: 'auth', message: expect.stringContaining('desktop app') });
     } finally {
-      setDeepSeekFetch(null);
+      globalThis.fetch = realFetch;
     }
   });
 
@@ -47,7 +48,7 @@ describe('DeepSeek images', () => {
 
     function fakeDeepSeek() {
       const calls = { uploads: 0, completions: [] as string[][], rejectNext: false };
-      setDeepSeekFetch(async (input, init) => {
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url.includes('/chat_session/create')) return Response.json({ data: { biz_data: { id: 'session-1' } } });
         if (url.includes('/create_pow_challenge')) {
@@ -67,11 +68,11 @@ describe('DeepSeek images', () => {
           return new Response('data: {"v":"ok"}\n\n', { headers: { 'content-type': 'text/event-stream' } });
         }
         return new Response('unexpected', { status: 500 });
-      });
+      }) as typeof fetch;
       return calls;
     }
 
-    afterEach(() => setDeepSeekFetch(null));
+    afterEach(() => { globalThis.fetch = realFetch; });
 
     test('uploads an image once and reuses its file on later turns', async () => {
       const calls = fakeDeepSeek();

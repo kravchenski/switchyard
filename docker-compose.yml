@@ -9,6 +9,7 @@ services:
       - NODE_ENV=production
       - UNIFIED_PORT=3260
       - HOST=0.0.0.0
+      - TRUSTED_PEERS=${TRUSTED_PEERS:-172.16.0.0/12}
       - GATEWAY_API_KEY=${GATEWAY_API_KEY:-}
       - ACCOUNTS_SECRET=${ACCOUNTS_SECRET:-}
       - NVIDIA_API_KEY=${NVIDIA_API_KEY:-}

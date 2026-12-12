@@ -12,23 +12,62 @@ import {
     AGENT_IDS,
     installAgentIntegrations,
     integrationPaths,
-    parseAgentSetupArgs,
+    agentSetupOptions,
     type AgentId
-} from '../src/cli/agentSetup.ts';
+} from '../src/agents/setup.ts';
 
 describe('agent integration setup', () => {
+    test('connects pi to the browser tools, the deck skill and Muse Ember as its default model', async () => {
+        const home = await mkdtemp(join(tmpdir(), 'switchyard-pi-'));
+        const served = ['auto', 'deepseek-default', 'openrouter/meta/muse-ember-1.1:free', 'tokenharbor/muse-ember-1.1:free', 'nvidia/llama-4'];
+        try {
+            const pi = join(home, '.pi', 'agent');
+            await mkdir(pi, { recursive: true });
+            await writeFile(join(pi, 'mcp.json'), JSON.stringify({ settings: { directTools: true }, mcpServers: { other: { command: 'x' } } }));
+            await writeFile(join(pi, 'settings.json'), JSON.stringify({ theme: 'dark', defaultProvider: 'old', defaultModel: 'old' }));
+            await installAgentIntegrations(agentSetupOptions({ agents: ['pi'], home, browserTools: true, apiKey: 'k' }), served);
+            const models = JSON.parse(await readFile(join(pi, 'models.json'), 'utf8'));
+            expect(models.providers.switchyard.models.map((model: { id: string }) => model.id)).toEqual(['auto', 'deepseek-default', 'tokenharbor/muse-ember-1.1:free']);
+            const mcp = JSON.parse(await readFile(join(pi, 'mcp.json'), 'utf8'));
+            expect(mcp.settings).toEqual({ directTools: true });
+            expect(mcp.mcpServers.other).toEqual({ command: 'x' });
+            expect(mcp.mcpServers['switchyard-browser']).toMatchObject({ url: 'http://127.0.0.1:3260/mcp', headers: { Authorization: 'Bearer k' }, exposure: 'direct' });
+            expect(JSON.parse(await readFile(join(pi, 'settings.json'), 'utf8'))).toEqual({ theme: 'dark', defaultProvider: 'switchyard', defaultModel: 'tokenharbor/muse-ember-1.1:free' });
+            const skill = await readFile(join(pi, 'skills', 'switchyard-decks', 'SKILL.md'), 'utf8');
+            expect(skill).toStartWith('---\nname: switchyard-decks\n');
+            expect(skill).toContain('build.py');
+            expect(await readFile(join(pi, 'skills', 'switchyard-decks', 'scripts', 'build.py'), 'utf8')).toStartWith('#!/usr/bin/env python3');
+            expect(await readFile(join(pi, 'skills', 'switchyard-decks', 'scripts', 'template.html'), 'utf8')).toContain('GLTFLoader');
+            expect(await readFile(join(pi, 'skills', 'switchyard-decks', 'scripts', 'pptx_export.py'), 'utf8')).toContain('python3 pptx_export.py');
+        } finally {
+            await rm(home, { recursive: true, force: true });
+        }
+    });
+
+    test('leaves pi without browser tools and keeps its default model when Muse Ember is not served', async () => {
+        const home = await mkdtemp(join(tmpdir(), 'switchyard-pi-'));
+        try {
+            await installAgentIntegrations(agentSetupOptions({ agents: ['pi'], home }), ['auto']);
+            const pi = join(home, '.pi', 'agent');
+            expect(JSON.parse(await readFile(join(pi, 'settings.json'), 'utf8'))).toEqual({ defaultProvider: 'switchyard', defaultModel: 'auto' });
+            await expect(readFile(join(pi, 'mcp.json'), 'utf8')).rejects.toThrow();
+        } finally {
+            await rm(home, { recursive: true, force: true });
+        }
+    });
+
     test('lists auto and the web chats for agents unless --all-models is passed', async () => {
-        const served = ['auto', 'vision', 'agent', 'deepseek-default', 'qwen-chat', 'qwen-chat/qwen3.7-plus', 'glm-chat/glm-5', 'arena-chat', 'arena-chat/gpt-6', 'nvidia/llama-4', 'openrouter/qwen3-coder'];
-        expect(agentModelIds(served)).toEqual(['auto', 'deepseek-default', 'qwen-chat', 'qwen-chat/qwen3.7-plus', 'glm-chat/glm-5', 'arena-chat']);
+        const served = ['auto', 'vision', 'agent', 'deepseek-default', 'deepseek-reasoner', 'nvidia/llama-4', 'openrouter/qwen3-coder'];
+        expect(agentModelIds(served)).toEqual(['auto', 'deepseek-default', 'deepseek-reasoner']);
         expect(agentModelIds(['nvidia/llama-4'])).toEqual(['nvidia/llama-4']);
-        expect(parseAgentSetupArgs([]).allModels).toBeFalse();
+        expect(agentSetupOptions({}).allModels).toBeFalse();
 
         const home = await mkdtemp(join(tmpdir(), 'freeqwenapi-agents-'));
-        const piModels = async () => JSON.parse(await readFile(integrationPaths(home).pi, 'utf8')).providers.freeai.models.map((model: { id: string }) => model.id);
+        const piModels = async () => JSON.parse(await readFile(integrationPaths(home).pi, 'utf8')).providers.switchyard.models.map((model: { id: string }) => model.id);
         try {
-            await installAgentIntegrations(parseAgentSetupArgs(['--agent', 'pi', '--home', home]), served);
+            await installAgentIntegrations(agentSetupOptions({ agents: ['pi'], home: home }), served);
             expect(await piModels()).toEqual(agentModelIds(served));
-            await installAgentIntegrations(parseAgentSetupArgs(['--agent', 'pi', '--home', home, '--all-models']), served);
+            await installAgentIntegrations(agentSetupOptions({ agents: ['pi'], home: home, allModels: true }), served);
             expect(await piModels()).toEqual(served);
         } finally {
             await rm(home, { recursive: true, force: true });
@@ -40,20 +79,20 @@ describe('agent integration setup', () => {
         const paths = integrationPaths(home);
         const readOpenCode = async () => JSON.parse(await readFile(paths.opencode, 'utf8'));
         try {
-            expect(parseAgentSetupArgs([]).allowCommands).toBeFalse();
-            expect(parseAgentSetupArgs(['--allow-commands']).allowCommands).toBeTrue();
+            expect(agentSetupOptions({}).allowCommands).toBeFalse();
+            expect(agentSetupOptions({ allowCommands: true }).allowCommands).toBeTrue();
 
             await mkdir(join(home, '.config', 'opencode'), { recursive: true });
             await writeFile(paths.opencode, JSON.stringify({ permission: { edit: 'deny', bash: 'allow' } }));
-            await installAgentIntegrations(parseAgentSetupArgs(['--agent', 'opencode', '--home', home]), ['auto']);
+            await installAgentIntegrations(agentSetupOptions({ agents: ['opencode'], home: home }), ['auto']);
             expect((await readOpenCode()).permission).toEqual({ edit: 'deny', bash: 'allow', webfetch: 'ask' });
 
             await writeFile(paths.opencode, JSON.stringify({ permission: 'allow' }));
-            await installAgentIntegrations(parseAgentSetupArgs(['--agent', 'opencode', '--home', home]), ['auto']);
+            await installAgentIntegrations(agentSetupOptions({ agents: ['opencode'], home: home }), ['auto']);
             expect((await readOpenCode()).permission).toBe('allow');
 
             await writeFile(paths.opencode, '{}');
-            await installAgentIntegrations(parseAgentSetupArgs(['--agent', 'opencode', '--home', home, '--allow-commands']), ['auto']);
+            await installAgentIntegrations(agentSetupOptions({ agents: ['opencode'], home: home, allowCommands: true }), ['auto']);
             expect((await readOpenCode()).permission).toBeUndefined();
         } finally {
             await rm(home, { recursive: true, force: true });
@@ -66,7 +105,7 @@ describe('agent integration setup', () => {
         try {
             await mkdir(join(home, '.codex'), { recursive: true });
             await writeFile(paths.codexBase, 'approval_policy = "on-request"\n\n[profiles.mine]\nmodel = "x"\n');
-            await installAgentIntegrations(parseAgentSetupArgs(['--agent', 'codex', '--home', home]), ['auto']);
+            await installAgentIntegrations(agentSetupOptions({ agents: ['codex'], home: home }), ['auto']);
             const codex = TOML.parse(await readFile(paths.codexBase, 'utf8')) as Record<string, any>;
             expect(codex.model_catalog_json).toBe(paths.codexModels);
             expect(codex.approval_policy).toBe('on-request');
@@ -80,15 +119,15 @@ describe('agent integration setup', () => {
         const home = await mkdtemp(join(tmpdir(), 'freeqwenapi-agents-'));
         const paths = integrationPaths(home);
         try {
-            expect(parseAgentSetupArgs([]).browserTools).toBeFalse();
-            await installAgentIntegrations(parseAgentSetupArgs(['--agent', 'claude,opencode,codex', '--home', home]), ['auto']);
+            expect(agentSetupOptions({}).browserTools).toBeFalse();
+            await installAgentIntegrations(agentSetupOptions({ agents: ['claude', 'opencode', 'codex'], home: home }), ['auto']);
             expect(await readFile(paths.codexBase, 'utf8')).not.toContain('mcp_servers');
             expect(JSON.parse(await readFile(paths.opencode, 'utf8')).mcp).toBeUndefined();
             await expect(readFile(paths.claudeMcp, 'utf8')).rejects.toThrow();
 
             await writeFile(paths.opencode, JSON.stringify({ mcp: { mine: { type: 'local', command: ['x'] } } }));
             await writeFile(paths.codexBase, 'approval_policy = "never"\n\n[profiles.mine]\nmodel = "x"\n');
-            const options = parseAgentSetupArgs(['--agent', 'claude,opencode,codex', '--home', home, '--browser-tools', '--api-key', 'k']);
+            const options = agentSetupOptions({ agents: ['claude', 'opencode', 'codex'], home: home, browserTools: true, apiKey: 'k' });
             await installAgentIntegrations(options, ['auto']);
 
             expect(JSON.parse(await readFile(paths.claudeMcp, 'utf8'))).toEqual({
@@ -113,13 +152,12 @@ describe('agent integration setup', () => {
     });
 
     test('parses cross-platform setup options', () => {
-        const options = parseAgentSetupArgs([
-            '--agent=pi,opencode',
-            '--base-url=http://localhost:9000/v1/',
-            '--bridge-url',
-            'http://localhost:4000/',
-            '--dry-run'
-        ], { HOME: '/tmp/example' });
+        const options = agentSetupOptions({
+            agents: ['pi', 'opencode'],
+            baseUrl: 'http://localhost:9000/v1/',
+            bridgeUrl: 'http://localhost:4000/',
+            dryRun: true
+        }, { HOME: '/tmp/example' });
 
         expect(options).toMatchObject({
             agents: ['pi', 'opencode'],
@@ -128,15 +166,15 @@ describe('agent integration setup', () => {
             dryRun: true,
             home: '/tmp/example'
         });
-        expect(parseAgentSetupArgs(['--agent', 'claude-code,roo-code']).agents).toEqual(['claude', 'generic']);
-        expect(parseAgentSetupArgs(['--agent', 'all']).agents).toEqual([...AGENT_IDS]);
-        expect(() => parseAgentSetupArgs(['--agent', 'unknown'])).toThrow('Unknown agent');
+        expect(agentSetupOptions({ agents: ['claude-code', 'roo-code'] }).agents).toEqual(['claude', 'generic']);
+        expect(agentSetupOptions({ agents: ['all'] }).agents).toEqual([...AGENT_IDS]);
+        expect(() => agentSetupOptions({ agents: ['unknown'] })).toThrow('Unknown agent');
     });
 
     test('merges direct configs, creates bridge profiles, and remains idempotent', async () => {
         const home = await mkdtemp(join(tmpdir(), 'freeqwenapi-agents-'));
         const paths = integrationPaths(home);
-        const options = parseAgentSetupArgs(['--all', '--home', home]);
+        const options = agentSetupOptions({ home: home });
         const models = ['qwen3-coder-plus', 'qwen3.7-max', 'deepseek-default', 'deepseek-reasoner', 'qwen-chat'];
 
         try {
@@ -157,8 +195,8 @@ describe('agent integration setup', () => {
             const pi = JSON.parse(await readFile(paths.pi, 'utf8'));
             expect(pi.theme).toBe('dark');
             expect(pi.providers.existing).toEqual({});
-            expect(pi.providers.freeai.models.map((model: Record<string, string>) => model.id)).toEqual(models);
-            const piModelInput = (id: string) => pi.providers.freeai.models.find(
+            expect(pi.providers.switchyard.models.map((model: Record<string, string>) => model.id)).toEqual(models);
+            const piModelInput = (id: string) => pi.providers.switchyard.models.find(
                 (model: Record<string, any>) => model.id === id
             ).input;
             expect(piModelInput('deepseek-default')).toEqual(['text']);
@@ -219,22 +257,20 @@ describe('agent integration setup', () => {
                 data: [
                     { id: 'auto', architecture: { input_modalities: ['text', 'image'] } },
                     { id: 'deepseek-default', architecture: { input_modalities: ['text', 'image'] } },
-                    { id: 'qwen-chat/qwen3.7-plus', architecture: { input_modalities: ['text', 'image'] } },
-                    { id: 'glm-chat/glm-5.3', architecture: { input_modalities: ['text'] } },
+                    { id: 'deepseek-reasoner', architecture: { input_modalities: ['text'] } },
                 ],
             }),
         });
         const home = await mkdtemp(join(tmpdir(), 'freeqwenapi-agents-'));
         try {
             const { ids, images } = await loadAvailableModels(`http://127.0.0.1:${server.port}/v1`);
-            expect(ids).toEqual(['auto', 'deepseek-default', 'qwen-chat/qwen3.7-plus', 'glm-chat/glm-5.3']);
-            await installAgentIntegrations(parseAgentSetupArgs(['--agent', 'pi', '--home', home]), ids, images);
-            const models = JSON.parse(await readFile(integrationPaths(home).pi, 'utf8')).providers.freeai.models;
+            expect(ids).toEqual(['auto', 'deepseek-default', 'deepseek-reasoner']);
+            await installAgentIntegrations(agentSetupOptions({ agents: ['pi'], home: home }), ids, images);
+            const models = JSON.parse(await readFile(integrationPaths(home).pi, 'utf8')).providers.switchyard.models;
             expect(Object.fromEntries(models.map((model: { id: string; input: string[] }) => [model.id, model.input]))).toEqual({
                 auto: ['text', 'image'],
                 'deepseek-default': ['text', 'image'],
-                'qwen-chat/qwen3.7-plus': ['text', 'image'],
-                'glm-chat/glm-5.3': ['text'],
+                'deepseek-reasoner': ['text'],
             });
         } finally {
             server.stop(true);
@@ -256,8 +292,8 @@ describe('agent integration setup', () => {
         expect(models[0]).toBe('auto');
         expect(models).not.toContain('agent');
         expect(models).not.toContain('vision');
-        expect(models).toContain('glm-chat');
-        expect(models).toContain('kimi-chat');
+        expect(models).not.toContain('glm-chat');
+        expect(models).not.toContain('kimi-chat');
         expect(models).toContain('deepseek-default');
     });
 
@@ -266,7 +302,7 @@ describe('agent integration setup', () => {
         const agents: AgentId[] = [...AGENT_IDS];
         try {
             const results = await installAgentIntegrations({
-                ...parseAgentSetupArgs(['--home', home]),
+                ...agentSetupOptions({ home: home }),
                 agents,
                 dryRun: true
             }, ['qwen3-coder-plus']);
@@ -283,7 +319,7 @@ describe('agent integration setup', () => {
         try {
             await mkdir(join(home, '.config', 'opencode'), { recursive: true });
             await writeFile(paths.opencode, '{ invalid json');
-            const options = parseAgentSetupArgs(['--agent', 'opencode', '--home', home]);
+            const options = agentSetupOptions({ agents: ['opencode'], home: home });
             const results = await installAgentIntegrations(options, ['qwen3-coder-plus']);
             expect(results).toEqual([{
                 agent: 'opencode',

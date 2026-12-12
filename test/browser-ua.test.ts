@@ -1,23 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { browserFingerprint, browserHeaders } from '../src/platform/browserUa.ts';
+import { browserHeaders } from '../src/platform/browserUa.ts';
 
-describe('browser fingerprint', () => {
-  test('advertises a Chrome user agent', () => {
-    expect(browserFingerprint().userAgent).toMatch(/Mozilla.*Chrome\/\d+\./);
-  });
-
-  test('keeps sec-ch-ua major version in sync with the user agent', () => {
-    const fp = browserFingerprint();
-    expect(fp.secChUa).toContain(`"Google Chrome";v="${fp.major}"`);
-    expect(fp.userAgent).toContain(`Chrome/${fp.version}`);
-  });
-
-  test('returns browser-shaped request headers', () => {
+describe('browser request headers', () => {
+  test('look like Chrome with the same major version in sec-ch-ua and the user agent', () => {
     const headers = browserHeaders();
+    const major = /Chrome\/(\d+)\./.exec(headers['user-agent']!)?.[1];
+    expect(major).toBeDefined();
+    expect(headers['sec-ch-ua']).toContain(`"Google Chrome";v="${major}"`);
     expect(headers['sec-fetch-mode']).toBe('cors');
     expect(headers['sec-fetch-site']).toBe('same-origin');
     expect(headers['sec-ch-ua-mobile']).toBe('?0');
-    expect(headers['user-agent']).toMatch(/Chrome\//);
     expect(headers.accept).toContain('application/json');
   });
 });

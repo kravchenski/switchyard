@@ -19,12 +19,13 @@ const envSchema = z.object({
     SESSION_DIR: text('session'),
     GATEWAY_API_KEY: optionalText,
     EXTENSION_ORIGINS: text(SWITCHYARD_EXTENSION_ORIGIN),
+    TRUSTED_PEERS: optionalText,
     AUTO_MODELS: optionalText,
     WEB_CHAT_MIN_INTERVAL_MS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(600_000).default(2_000)),
     AUTO_FIRST_CHUNK_TIMEOUT_MS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(600_000).default(60_000)),
+    AUTO_HEDGE_AFTER_MS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(600_000).default(3_000)),
     LONG_PROMPT_CHARS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).default(240_000)),
     WEB_FIRST_CHUNK_TIMEOUT_MS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(600_000).default(150_000)),
-    WEB_CHAT_WARMUP: z.preprocess(blankToUndefined, z.enum(['on', 'off']).default('on')),
     MODEL_REFRESH_MINUTES: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(10_080).default(360)),
 });
 

@@ -1,0 +1,120 @@
+import type { AccountStatus } from './account-pool.ts';
+import type { Credential } from './credential-store.ts';
+import { parseKeyList } from './key-pool.ts';
+
+type ConnectionState = 'connected' | 'degraded' | 'not-connected' | 'unknown';
+
+export interface ProviderOverview {
+  id: string;
+  kind: 'account' | 'api-key';
+  state: ConnectionState;
+  detail: string;
+  auto: boolean;
+  url?: string;
+  accountLabel?: string;
+  label?: string;
+  custom?: boolean;
+}
+
+type Row = Omit<ProviderOverview, 'auto'>;
+
+export interface OverviewInput {
+  env: Record<string, string | undefined>;
+  credentials: () => Credential[];
+  deepseekAccounts: () => Array<{ id: string; invalid?: boolean }>;
+  accountStates: () => Array<{ provider: string; accountId: string; status: AccountStatus }>;
+  autoEnabled?: (provider: string) => boolean;
+  apiKeyProviders?: Array<{ id: string; label?: string; custom?: boolean; apiKeyEnv: string; keyUrl?: string; keyOptional?: boolean; account?: { label: string } }>;
+}
+
+const DEFAULT_API_KEY_PROVIDERS: NonNullable<OverviewInput['apiKeyProviders']> = [{ id: 'nvidia', apiKeyEnv: 'NVIDIA_API_KEY' }];
+
+const STATUS_LABELS: Record<Exclude<AccountStatus, 'healthy'>, string> = {
+  cooldown: 'cooling down',
+  quota_exhausted: 'quota exhausted',
+  unauthorized: 'signed out',
+};
+
+function plural(count: number, word: string) {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+function pooled(id: string, ids: string[], extra: string[], states: OverviewInput['accountStates']): Row {
+  if (!ids.length && !extra.length) return { id, kind: 'account', state: 'not-connected', detail: 'no accounts' };
+  const byId = new Map(states().filter(state => state.provider === id).map(state => [state.accountId, state.status]));
+  const problems = new Map<string, number>();
+  for (const accountId of ids) {
+    const status = byId.get(accountId);
+    if (status && status !== 'healthy') problems.set(STATUS_LABELS[status], (problems.get(STATUS_LABELS[status]) ?? 0) + 1);
+  }
+  const usable = ids.length - [...problems.values()].reduce((sum, count) => sum + count, 0) + extra.length;
+  const parts = [ids.length ? plural(ids.length, 'account') : '', ...extra].filter(Boolean);
+  const issues = [...problems].map(([label, count]) => `${count} ${label}`);
+  return {
+    id,
+    kind: 'account',
+    state: usable === 0 ? 'not-connected' : issues.length ? 'degraded' : 'connected',
+    detail: `${parts.join(' + ')}${issues.length ? ` (${issues.join(', ')})` : ''}`,
+  };
+}
+
+export function buildOverview(input: OverviewInput): ProviderOverview[] {
+  const autoEnabled = (provider: string) => {
+    try {
+      return input.autoEnabled?.(provider) ?? true;
+    } catch {
+      return true;
+    }
+  };
+  return collectRows(input).map(row => ({ ...row, auto: autoEnabled(row.id) }));
+}
+
+function collectRows(input: OverviewInput): Row[] {
+  let credentials: Credential[] = [];
+  let registryError: string | undefined;
+  try {
+    credentials = input.credentials();
+  } catch (error) {
+    registryError = error instanceof Error ? error.message : String(error);
+  }
+  const safeStates = () => {
+    try {
+      return input.accountStates();
+    } catch {
+      return [];
+    }
+  };
+  const rows: Row[] = [];
+
+  let deepseek: Array<{ id: string; invalid?: boolean }> = [];
+  try {
+    deepseek = input.deepseekAccounts();
+  } catch {}
+  const invalid = deepseek.filter(account => account.invalid).length;
+  const deepseekRow = pooled('deepseek', deepseek.filter(account => !account.invalid).map(account => account.id), [], safeStates);
+  if (invalid) deepseekRow.detail += `; ${invalid} invalid`;
+  rows.push(deepseekRow);
+
+  for (const provider of input.apiKeyProviders ?? DEFAULT_API_KEY_PROVIDERS) {
+    const environmentKeys = parseKeyList(input.env[provider.apiKeyEnv]).length;
+    const savedKeys = credentials.filter(entry => entry.provider === provider.id && entry.method === 'api-key' && entry.token).length;
+    const fromEnvironment = environmentKeys > 0;
+    const saved = savedKeys > 0;
+    const url = { ...(provider.keyUrl ? { url: provider.keyUrl } : {}), ...(provider.account ? { accountLabel: provider.account.label } : {}), ...(provider.custom ? { custom: true, label: provider.label } : {}) };
+    if (fromEnvironment || saved) {
+      const total = environmentKeys + savedKeys;
+      const detail = total === 1
+        ? `API key (${fromEnvironment ? 'environment' : 'saved'})`
+        : `${total} API keys (${[environmentKeys ? `${environmentKeys} environment` : '', savedKeys ? `${savedKeys} saved` : ''].filter(Boolean).join(', ')}), rotated on limits`;
+      rows.push({ id: provider.id, kind: 'api-key', state: 'connected', detail, ...url });
+    } else if (provider.keyOptional) {
+      rows.push({ id: provider.id, kind: 'api-key', state: 'connected', detail: 'Works without a key', ...url });
+    } else if (registryError) {
+      rows.push({ id: provider.id, kind: 'api-key', state: 'unknown', detail: `registry locked: ${registryError}`, ...url });
+    } else {
+      rows.push({ id: provider.id, kind: 'api-key', state: 'not-connected', detail: 'no API key', ...url });
+    }
+  }
+
+  return rows;
+}

@@ -11,23 +11,18 @@ pub struct GatewayConfig {
     pub port: u16,
     pub program: String,
     pub args: Vec<String>,
-    pub accounts_program: String,
-    pub accounts_args: Vec<String>,
 }
 
 pub const GATEWAY_SIDECAR: &str = "freeapi-gateway";
-pub const ACCOUNTS_SIDECAR: &str = "freeapi-accounts";
 const APP_DIR: &str = "Free AI Gateway";
 
 pub fn sidecar(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
 }
 
-pub fn installed_sidecars(exe_dir: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
-    let dir = exe_dir?;
-    let gateway = sidecar(dir, GATEWAY_SIDECAR);
-    let accounts = sidecar(dir, ACCOUNTS_SIDECAR);
-    (gateway.is_file() && accounts.is_file()).then_some((gateway, accounts))
+pub fn installed_sidecar(exe_dir: Option<&Path>) -> Option<PathBuf> {
+    let gateway = sidecar(exe_dir?, GATEWAY_SIDECAR);
+    gateway.is_file().then_some(gateway)
 }
 
 pub fn app_data_dir(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
@@ -55,26 +50,22 @@ impl GatewayConfig {
             .unwrap_or(3260);
         let explicit_root = std::env::var_os("FREEAPI_ROOT").is_some();
         let exe = std::env::current_exe().ok();
-        let installed = (!explicit_root).then(|| installed_sidecars(exe.as_deref().and_then(Path::parent))).flatten();
-        if let (Some((gateway, accounts)), Some(data)) = (installed, app_data_dir(|name| std::env::var(name).ok())) {
+        let installed = (!explicit_root).then(|| installed_sidecar(exe.as_deref().and_then(Path::parent))).flatten();
+        if let (Some(gateway), Some(data)) = (installed, app_data_dir(|name| std::env::var(name).ok())) {
             let _ = fs::create_dir_all(&data);
             return Self {
                 root: data,
                 port,
                 program: gateway.to_string_lossy().into(),
                 args: Vec::new(),
-                accounts_program: accounts.to_string_lossy().into(),
-                accounts_args: Vec::new(),
             };
         }
         let program = std::env::var("BUN_PATH").unwrap_or_else(|_| "bun".into());
         Self {
             root,
             port,
-            program: program.clone(),
+            program,
             args: vec!["run".into(), SERVER_ENTRY.into()],
-            accounts_program: program,
-            accounts_args: vec!["run".into(), ACCOUNTS_ENTRY.into()],
         }
     }
 
@@ -84,7 +75,6 @@ impl GatewayConfig {
 }
 
 const SERVER_ENTRY: &str = "src/unified/server.ts";
-const ACCOUNTS_ENTRY: &str = "scripts/accounts.ts";
 
 pub fn resolve_root(explicit: Option<PathBuf>, cwd: Option<PathBuf>) -> PathBuf {
     explicit
@@ -247,8 +237,6 @@ mod tests {
             port,
             program: program.into(),
             args: args.iter().map(|arg| arg.to_string()).collect(),
-            accounts_program: program.into(),
-            accounts_args: Vec::new(),
         }
     }
 
@@ -292,12 +280,10 @@ mod tests {
     fn finds_sidecars_next_to_the_installed_app() {
         let dir = std::env::temp_dir().join(format!("freeapi-sidecar-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(installed_sidecars(Some(&dir)), None);
+        assert_eq!(installed_sidecar(Some(&dir)), None);
         std::fs::write(sidecar(&dir, GATEWAY_SIDECAR), "").unwrap();
-        assert_eq!(installed_sidecars(Some(&dir)), None);
-        std::fs::write(sidecar(&dir, ACCOUNTS_SIDECAR), "").unwrap();
-        assert_eq!(installed_sidecars(Some(&dir)), Some((sidecar(&dir, GATEWAY_SIDECAR), sidecar(&dir, ACCOUNTS_SIDECAR))));
-        assert_eq!(installed_sidecars(None), None);
+        assert_eq!(installed_sidecar(Some(&dir)), Some(sidecar(&dir, GATEWAY_SIDECAR)));
+        assert_eq!(installed_sidecar(None), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

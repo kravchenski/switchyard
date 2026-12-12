@@ -3,7 +3,6 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runAccountsCommand, type AccountsCliDeps } from '../src/cli/accounts.ts';
 import { CredentialStore, savedApiKey } from '../src/core/accounts/credential-store.ts';
 import { createNvidiaProvider, verifyNvidiaKey } from '../src/providers/catalog.ts';
 
@@ -11,18 +10,6 @@ const SECRET = 'correct horse battery staple';
 
 function tempDir() {
   return mkdtempSync(join(tmpdir(), 'registry-'));
-}
-
-function cli(verify: AccountsCliDeps['verifyApiKey'] = async () => 82) {
-  const lines: string[] = [];
-  const store = new CredentialStore(join(tempDir(), 'credentials.enc'), SECRET);
-  const deps: AccountsCliDeps = {
-    store,
-    askHidden: async () => '  nvapi-secret  ',
-    log: line => lines.push(line),
-    verifyApiKey: verify,
-  };
-  return { deps, lines, store };
 }
 
 describe('credential registry', () => {
@@ -70,28 +57,4 @@ describe('credential registry', () => {
 });
 
 describe('accounts CLI API keys', () => {
-  test('prompts for the key, verifies it and saves it with a label', async () => {
-    const { deps, lines, store } = cli();
-    expect(await runAccountsCommand(['add', 'nvidia', '--api-key', '--label', 'Work'], deps)).toBe(0);
-    expect(lines[0]).toBe('Key works: 82 models available');
-    expect(store.list('nvidia')).toMatchObject([{ email: 'work', method: 'api-key', token: 'nvapi-secret' }]);
-    await runAccountsCommand(['list'], deps);
-    expect(lines.at(-1)).toMatch(/^nvidia-[0-9a-f]{8}\tnvidia\twork$/);
-    expect(lines.join('\n')).not.toContain('nvapi-secret');
-  });
-
-  test('does not save a key that fails the check', async () => {
-    const { deps, store } = cli(async () => { throw new Error('NVIDIA key check failed: 401'); });
-    await expect(runAccountsCommand(['add', 'nvidia', '--api-key'], deps)).rejects.toThrow('401');
-    expect(store.list()).toEqual([]);
-  });
-
-  test('tests saved keys and refuses other sign-in methods', async () => {
-    const { deps, lines, store } = cli();
-    const key = store.addApiKey({ provider: 'nvidia', label: 'default', apiKey: 'k' });
-    expect(await runAccountsCommand(['test', key.id], deps)).toBe(0);
-    expect(lines.at(-1)).toBe('OK default: 82 models available');
-    await expect(runAccountsCommand(['add', 'nvidia', '--email', 'a@b.c'], deps)).rejects.toThrow('bun run account add nvidia --api-key');
-    await expect(runAccountsCommand(['add', 'qwen', '--api-key'], deps)).rejects.toThrow('Unknown provider: qwen');
-  });
 });

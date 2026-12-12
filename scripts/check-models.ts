@@ -24,7 +24,7 @@ come back after 24 hours or on the next check. Rate limits and key errors never 
   --provider <id>       check only this provider (repeatable)
   --timeout <seconds>   wait this long for the first chunk (default: 20)
   --concurrency <n>     parallel requests per provider (default: 8)
-  --web                 also check browser chat providers (slow, one at a time)
+  --web                 also check the DeepSeek web chat (slow, one at a time)
   -v, --verbose         list every failing model with its error
   --url <url>           gateway address (default: http://localhost:3260)`);
   process.exit(0);

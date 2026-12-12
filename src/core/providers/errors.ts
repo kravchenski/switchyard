@@ -48,7 +48,7 @@ function isHtmlPage(text: string) {
   return HTML_START.test(rest);
 }
 
-export function errorDetail(text: string) {
+function errorDetail(text: string) {
   if (!isHtmlPage(text)) return text.slice(0, MAX_DETAIL_LENGTH);
   const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(text)?.[1]?.replace(/\s+/g, ' ').trim();
   return title ? `HTML page "${title.slice(0, 200)}"` : 'HTML error page';

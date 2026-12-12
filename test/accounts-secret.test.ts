@@ -3,8 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { INIT_MESSAGES, initAccountsSecret, readFileSecret, resetAccountsSecret } from '../src/cli/accounts-secret.ts';
-import { runAccountsCommand, type AccountsCliDeps } from '../src/cli/accounts.ts';
+import { initAccountsSecret, readFileSecret, resetAccountsSecret } from '../src/core/secrets/init.ts';
 import { CredentialStore } from '../src/core/accounts/credential-store.ts';
 import {
   accountsSecret,
@@ -109,7 +108,6 @@ describe('initAccountsSecret', () => {
     expect(await initAccountsSecret({ secretFile: file, envFile: envFile(), env: {}, keyring: store.keyring, random: () => 'fresh', credentialsFile: vault })).toBe('locked');
     expect(existsSync(file)).toBeFalse();
     expect(store.value()).toBeUndefined();
-    expect(INIT_MESSAGES.locked).toContain('unreadable');
   });
 
   test('falls back to the secret file without a keyring and leaves environment secrets alone', async () => {
@@ -240,7 +238,7 @@ describe('loadAccountsSecret', () => {
   test('the credential store reads the loaded secret lazily', async () => {
     const store = new CredentialStore(join(scratch(), 'credentials.enc'), () => accountsSecret({}));
     expect(() => store.list()).not.toThrow();
-    expect(() => store.addApiKey({ provider: 'nvidia', label: 'a', apiKey: 'k' })).toThrow('run: bun run account init');
+    expect(() => store.addApiKey({ provider: 'nvidia', label: 'a', apiKey: 'k' })).toThrow('restart the desktop app');
     await loadAccountsSecret(fakeKeyring('correct horse battery staple').keyring, {}, secretFile());
     store.addApiKey({ provider: 'nvidia', label: 'a', apiKey: 'k' });
     expect(store.list()).toHaveLength(1);
@@ -270,45 +268,5 @@ describe('loadAccountsSecret', () => {
     expect(await loadAccountsSecret(fakeKeyring(WRONG_SECRET).keyring, {}, file, vault, dotenv)).toBe('locked');
     expect(accountsSecret({})).toBeUndefined();
     expect(new CredentialStore(vault, SECRET).list()[0]?.token).toBe('saved-key');
-  });
-});
-
-describe('accounts CLI secret commands', () => {
-  const deps = (lines: string[], overrides: Partial<AccountsCliDeps> = {}): AccountsCliDeps => ({
-    store: { list: () => [], addApiKey: () => { throw new Error('unused'); }, remove: () => false },
-    askHidden: async () => '',
-    log: line => lines.push(line),
-    initSecret: async () => 'Created ACCOUNTS_SECRET',
-    secretSource: async () => 'file',
-    showSecret: async () => 'Secret file: /tmp/secret\nACCOUNTS_SECRET=abc',
-    ...overrides,
-  });
-
-  test('init and secret report what happened', async () => {
-    const lines: string[] = [];
-    expect(await runAccountsCommand(['init'], deps(lines))).toBe(0);
-    expect(await runAccountsCommand(['secret'], deps(lines))).toBe(0);
-    expect(lines).toEqual(['Created ACCOUNTS_SECRET', 'ACCOUNTS_SECRET: file']);
-  });
-
-  test('secret --show prints the value so it can be backed up', async () => {
-    const lines: string[] = [];
-    expect(await runAccountsCommand(['secret', '--show'], deps(lines))).toBe(0);
-    expect(lines).toEqual(['Secret file: /tmp/secret\nACCOUNTS_SECRET=abc']);
-  });
-
-  test('only resets the vault when --reset is explicitly requested', async () => {
-    const lines: string[] = [];
-    const callbacks = deps(lines, { resetSecret: async () => 'Backed up the encrypted vault' });
-    expect(await runAccountsCommand(['init'], callbacks)).toBe(0);
-    expect(await runAccountsCommand(['init', '--reset'], callbacks)).toBe(0);
-    expect(lines).toEqual(['Created ACCOUNTS_SECRET', 'Backed up the encrypted vault']);
-  });
-
-  test('secret distinguishes a locked keyring from a missing secret', async () => {
-    const lines: string[] = [];
-    expect(await runAccountsCommand(['secret'], deps(lines, { secretSource: async () => 'locked' }))).toBe(0);
-    expect(lines).toEqual(['ACCOUNTS_SECRET: locked']);
-    expect(INIT_MESSAGES.locked).toContain('unreadable');
   });
 });

@@ -1,4 +1,5 @@
 import { savedApiKeys, type CredentialSource } from '../core/accounts/credential-store.ts';
+import { isFlagshipModel } from '../core/models/strength.ts';
 import { ProviderError, upstreamError } from '../core/providers/errors.ts';
 import { OpenAICompatibleProvider, type OpenAICompatibleConfig } from './openai-compatible.ts';
 
@@ -42,7 +43,7 @@ const NVIDIA_PROVIDER: ApiProviderDefinition = {
   modelFilter: isNvidiaChatModel,
   config: {
     prefixes: ['deepseek-ai/', 'nvidia/', 'moonshotai/', 'minimaxai/', 'z-ai/'],
-    models: ['deepseek-ai/deepseek-v4.1-flash', 'moonshotai/kimi-k3', 'moonshotai/kimi-k2.6', 'z-ai/glm-5.3'],
+    models: ['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.3-flash', 'minimaxai/minimax-m3.1-flash', 'nvidia/nemotron-3-ultra-550b-a55b', 'mistralai/mistral-large-4-1t-a52b'],
     acceptListedModels: true,
     extraBody: { temperature: 1, top_p: 0.95, max_tokens: 8192 },
     capabilities: { reasoning: true },
@@ -118,17 +119,6 @@ export const FREE_API_PROVIDERS: ApiProviderDefinition[] = [
     modelFilter: isApiChatModel,
   },
   {
-    id: 'github-models',
-    label: 'GitHub Models',
-    baseUrl: 'https://models.github.ai/inference',
-    modelsUrl: 'https://models.github.ai/catalog/models',
-    headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
-    apiKeyEnv: 'GITHUB_MODELS_API_KEY',
-    keyUrl: 'https://github.com/settings/personal-access-tokens/new',
-    namespace: true,
-    modelFilter: isApiChatModel,
-  },
-  {
     id: 'huggingface',
     label: 'Hugging Face',
     baseUrl: 'https://router.huggingface.co/v1',
@@ -144,8 +134,9 @@ export const FREE_API_PROVIDERS: ApiProviderDefinition[] = [
     apiKeyEnv: 'BIGMODEL_API_KEY',
     keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
     namespace: true,
-    modelFilter: model => /flash/i.test(model) && isApiChatModel(model),
-    config: { models: ['bigmodel/glm-4-flash'] },
+    autoByDefault: false,
+    modelFilter: isApiChatModel,
+    config: { models: ['bigmodel/glm-5.3-flash'] },
   },
   {
     id: 'cohere',
@@ -191,8 +182,9 @@ export const FREE_API_PROVIDERS: ApiProviderDefinition[] = [
     apiKeyEnv: 'ZAI_API_KEY',
     keyUrl: 'https://z.ai/manage-apikey/apikey-list',
     namespace: true,
-    modelFilter: model => /flash/i.test(model) && isApiChatModel(model),
-    config: { models: ['zai/glm-4.7-flash'] },
+    autoByDefault: false,
+    modelFilter: isApiChatModel,
+    config: { models: ['zai/glm-5.3-flash'] },
   },
   {
     id: 'ollama-cloud',
@@ -208,7 +200,7 @@ export const FREE_API_PROVIDERS: ApiProviderDefinition[] = [
     label: 'OpenCode Zen',
     baseUrl: 'https://opencode.ai/zen/v1',
     apiKeyEnv: 'OPENCODE_ZEN_API_KEY',
-    keyUrl: 'https://opencode.ai/console/wrk_01M2ZQ3J6B6SNV9JFPGB2SZFMG/service-accounts/svcacct_01M2ZQ3J6B6SNV9JFPGB2SZFMG_01M2ZQ3J6BRSMNQZM70SF440G4',
+    keyUrl: 'https://opencode.ai/auth',
     namespace: true,
     modelFilter: model => model.endsWith('-free') && isApiChatModel(model),
   },
@@ -231,17 +223,15 @@ export const FREE_API_PROVIDERS: ApiProviderDefinition[] = [
     account: { env: 'CLOUDFLARE_ACCOUNT_ID', label: 'Account ID' },
     keyUrl: 'https://dash.cloudflare.com/profile/api-tokens',
     namespace: true,
+    autoByDefault: false,
     config: {
       upstreamModels: false,
       models: [
-        '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-        '@cf/moonshotai/kimi-k2.6',
-        '@cf/zai-org/glm-4.7-flash',
-        '@cf/google/gemma-4-26b-a4b-it',
-        '@cf/qwen/qwen2.5-coder-32b-instruct',
-        '@cf/qwen/qwq-32b',
-        '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b',
-        '@cf/meta/llama-3.2-3b-instruct',
+        '@cf/zai-org/glm-5.3',
+        '@cf/zai-org/glm-5.3-flash',
+        '@cf/zai-org/glm-5.2',
+        '@cf/deepseek-ai/deepseek-v4-pro-0813',
+        '@cf/deepseek-ai/deepseek-v4.1-flash-1017',
       ].map(model => `cloudflare/${model}`),
     },
   },
@@ -354,6 +344,15 @@ export function verifyNvidiaKey(apiKey: string, fetchFn: typeof fetch = fetch) {
   return verifyProviderKey(NVIDIA_PROVIDER, apiKey, fetchFn);
 }
 
+function flagshipOnly(definition: ApiProviderDefinition): Partial<OpenAICompatibleConfig> {
+  if (definition.custom) return {};
+  const own = definition.modelFilter;
+  return {
+    modelFilter: (model, entry) => isFlagshipModel(model) && (!own || own(model, entry)),
+    models: definition.config?.models?.filter(isFlagshipModel) ?? [],
+  };
+}
+
 export function createApiProvider(definition: ApiProviderDefinition, overrides: Overrides = {}, credentials?: CredentialSource) {
   const savedKey = credentials ? savedKeyReader(credentials, definition.id) : undefined;
   return new OpenAICompatibleProvider({
@@ -367,15 +366,15 @@ export function createApiProvider(definition: ApiProviderDefinition, overrides: 
     upstreamModels: true,
     fallback: true,
     nativeTools: true,
-    accountHint: `or run: bun run account add ${definition.id} --api-key`,
     ...(definition.namespace ? { namespace: definition.id } : {}),
-    ...(definition.modelFilter ? { modelFilter: definition.modelFilter } : {}),
     ...(definition.normalizeModel ? { normalizeModel: definition.normalizeModel } : {}),
     ...(definition.keyOptional ? { optionalKey: true } : {}),
     ...(definition.modelsUrl ? { modelsUrl: definition.modelsUrl } : {}),
     ...(definition.headers ? { headers: definition.headers } : {}),
+    ...(definition.modelFilter ? { modelFilter: definition.modelFilter } : {}),
     ...(definition.account ? { endpoint: (apiKey: string | undefined) => accountEndpoint(definition, apiKey ?? '', overrides.env ?? process.env) } : {}),
     ...definition.config,
+    ...flagshipOnly(definition),
     ...(savedKey ? { savedKeys: savedKey } : {}),
     ...overrides,
   });

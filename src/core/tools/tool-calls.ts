@@ -228,7 +228,7 @@ function decodeLooseJsonString(raw: string) {
     return raw.replace(/\\(u[0-9a-fA-F]{4}|["\\/bfnrt])/g, (_, escape: string) => escape.length === 5 ? String.fromCharCode(parseInt(escape.slice(1), 16)) : JSON_ESCAPES[escape]!);
 }
 
-export function recoverLooseEditCall(text: string) {
+function recoverLooseEditCall(text: string) {
     const start = /\{\s*"name"\s*:\s*"edit"\s*,\s*"arguments"\s*:\s*\{/.exec(text);
     if (!start) return null;
     const body = text.slice(start.index + start[0].length);
@@ -526,7 +526,7 @@ const KIMI_CALL = /(?:^|<\|tool_call_begin\|>)[ \t]*functions\.([\w-]+):\d+[ \t]
 const REACT_CALL = /^[ \t]*Action:[ \t]*([\w.-]+)[ \t]*\n[ \t]*Action Input:\s*\{/gim;
 const TOOL_CALL_TAG = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g;
 
-export function recoverTaggedToolCalls(text: string) {
+function recoverTaggedToolCalls(text: string) {
     const tagged = [...text.matchAll(TOOL_CALL_TAG)];
     if (tagged.length > 1 || (tagged.length === 1 && tagged[0]![1]!.startsWith('<function='))) {
         const calls = tagged.map(([, inner]) => {

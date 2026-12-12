@@ -25,10 +25,12 @@ const PROVIDER_COOLDOWN_MS = 30_000;
 const NOT_MODEL_FAULTS: ProviderErrorKind[] = ['rate_limit', 'quota_exhausted', 'auth', 'unavailable', 'invalid_request'];
 const MODEL_TIMEOUT_COOLDOWN_MS = 10 * 60_000;
 const WEB_TIMEOUT_COOLDOWN_MS = 2 * 60_000;
+const MAX_ROUTES_IN_FLIGHT = 2;
 
 export interface SmartRouterOptions {
   firstChunkTimeoutMs?: number;
   webFirstChunkTimeoutMs?: number;
+  hedgeAfterMs?: number;
   autoEnabled?: (providerId: string) => boolean;
   prepareAuto?: () => void;
   onDecision?: (decision: Omit<RoutingDecision, 'id'>) => number | void;
@@ -49,6 +51,22 @@ export function decisionIdOf(error: unknown) {
 }
 
 class FirstChunkTimeout extends Error {}
+
+type Primed = { stream: ProviderStream; chunks: Awaited<ReturnType<typeof primeChunks>>; latencyMs: number };
+type Settled = { ok: true; value: Primed } | { ok: false; error: unknown };
+
+interface Launch {
+  route: Route;
+  controller: AbortController;
+  startedAt: number;
+  settled: Promise<Settled>;
+}
+
+function hedgeTimer(ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const fired = new Promise<'hedge'>(resolve => { timer = setTimeout(() => resolve('hedge'), ms); });
+  return { fired, clear: () => clearTimeout(timer) };
+}
 
 function withTimeout<T>(work: Promise<T>, ms: number | undefined, onTimeout: () => void) {
   if (!ms) return work;
@@ -198,13 +216,73 @@ export class SmartRouter {
       if (won) return finish(won.route, won);
       routes = routes.slice(1);
     }
-    const won = await this.sequential(routes, build, attempts, failures, false);
+    const won = this.options.hedgeAfterMs
+      ? await this.hedged(routes, build, attempts, failures, this.options.hedgeAfterMs)
+      : await this.sequential(routes, build, attempts, failures, false);
     if (won) return finish(won.route, won);
     return fail(new ProviderError(`All routes failed for model ${model}: ${failures.join('; ')}`, 'unavailable'));
   }
 
   private firstChunkTimeout(route: Route) {
     return route.provider.fallback ? this.options.firstChunkTimeoutMs : this.options.webFirstChunkTimeoutMs ?? this.options.firstChunkTimeoutMs;
+  }
+
+  private launch(route: Route, build: (route: Route) => ChatRequest): Launch {
+    const controller = new AbortController();
+    const startedAt = this.now();
+    const settled = (async (): Promise<Settled> => {
+      try {
+        const request = build(route);
+        const timeout = this.firstChunkTimeout(route);
+        return { ok: true, value: await this.attempt(route, () => request, controller, timeout && timeout + (route.provider.extraTimeMs?.(request) ?? 0)) };
+      } catch (error) {
+        return { ok: false, error };
+      }
+    })();
+    return { route, controller, startedAt, settled };
+  }
+
+  private cancel(launch: Launch, attempts: RouteAttempt[]) {
+    const latencyMs = this.now() - launch.startedAt;
+    launch.controller.abort();
+    launch.settled.then(late => { if (late.ok) void late.value.chunks.return(undefined); });
+    this.registry.stats.recordAtLeast(launch.route.model, latencyMs);
+    attempts.push({ model: launch.route.model, provider: launch.route.provider.id, outcome: 'cancelled', latencyMs });
+  }
+
+  private async hedged(routes: Route[], build: (route: Route) => ChatRequest, attempts: RouteAttempt[], failures: string[], hedgeAfterMs: number) {
+    const waiting = [...routes];
+    const running: Launch[] = [];
+    const startNext = () => {
+      const route = waiting.shift();
+      if (route) running.push(this.launch(route, build));
+    };
+    startNext();
+    while (running.length) {
+      const timer = waiting.length && running.length < MAX_ROUTES_IN_FLIGHT ? hedgeTimer(hedgeAfterMs) : undefined;
+      const next = await Promise.race([
+        ...running.map(launch => launch.settled.then(settled => ({ launch, settled }))),
+        ...(timer ? [timer.fired] : []),
+      ]);
+      timer?.clear();
+      if (next === 'hedge') {
+        startNext();
+        continue;
+      }
+      const { launch, settled } = next;
+      running.splice(running.indexOf(launch), 1);
+      if (settled.ok) {
+        this.succeeded(launch.route, settled.value.latencyMs);
+        attempts.push({ model: launch.route.model, provider: launch.route.provider.id, outcome: 'chosen', latencyMs: settled.value.latencyMs });
+        for (const other of running) this.cancel(other, attempts);
+        return { stream: settled.value.stream, chunks: settled.value.chunks, route: launch.route };
+      }
+      attempts.push(failedAttempt(launch.route, settled.error, this.now() - launch.startedAt));
+      this.recordFailure(launch.route, settled.error, true);
+      failures.push(`${launch.route.model}: ${errorText(settled.error)}`);
+      startNext();
+    }
+    return undefined;
   }
 
   private async sequential(routes: Route[], build: (route: Route) => ChatRequest, attempts: RouteAttempt[], failures: string[], only: boolean) {

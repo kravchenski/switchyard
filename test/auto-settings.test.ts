@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runAccountsCommand, type AccountsCliDeps } from '../src/cli/accounts.ts';
 import { ModelStats } from '../src/core/models/stats.ts';
 import { ProviderError } from '../src/core/providers/errors.ts';
 import type { ChatChunk, Provider } from '../src/core/providers/provider.ts';
@@ -26,17 +25,18 @@ describe('gateway settings', () => {
   test('defaults to the built-in web order, validates changes and persists them', () => {
     const db = openDatabase(':memory:');
     const settings = new GatewaySettings({ load: key => loadGatewaySetting(db, key), save: (key, value) => saveGatewaySetting(db, key, value) });
-    expect(settings.webOrder()).toEqual(['qwen-chat', 'deepseek', 'glm-chat', 'kimi-chat', 'arena-chat']);
-    settings.setWebOrder('kimi-chat, qwen-chat');
-    expect(loadGatewaySetting(db, 'auto.web-order')).toBe('kimi-chat,qwen-chat');
-    expect(new GatewaySettings({ load: key => loadGatewaySetting(db, key), save: () => {} }).webOrder()).toEqual(['kimi-chat', 'qwen-chat', 'deepseek', 'glm-chat', 'arena-chat']);
+    expect(settings.webOrder()).toEqual(['deepseek']);
+    settings.setWebOrder(' deepseek ');
+    expect(loadGatewaySetting(db, 'auto.web-order')).toBe('deepseek');
+    expect(new GatewaySettings({ load: key => loadGatewaySetting(db, key), save: () => {} }).webOrder()).toEqual(['deepseek']);
     expect(() => settings.setWebOrder('poetry')).toThrow('Unknown web chat: poetry');
+    expect(() => settings.setWebOrder('qwen-chat')).toThrow('Unknown web chat: qwen-chat');
     expect(() => settings.setWebOrder(' , ')).toThrow('Give at least one web chat');
   });
 
   test('ignores unknown stored values and store failures', () => {
-    expect(new GatewaySettings({ load: () => 'weird,glm-chat', save: () => {} }).webOrder()[0]).toBe('glm-chat');
-    expect(new GatewaySettings({ load: () => { throw new Error('locked'); }, save: () => {} }).webOrder()[0]).toBe('qwen-chat');
+    expect(new GatewaySettings({ load: () => 'weird,glm-chat', save: () => {} }).webOrder()).toEqual(['deepseek']);
+    expect(new GatewaySettings({ load: () => { throw new Error('locked'); }, save: () => {} }).webOrder()).toEqual(['deepseek']);
   });
 });
 
@@ -84,21 +84,6 @@ describe('pinned conversations', () => {
 });
 
 describe('accounts CLI auto command', () => {
-  test('shows and changes the web chat order', async () => {
-    const lines: string[] = [];
-    let current = { order: ['qwen-chat', 'deepseek'] };
-    const deps: AccountsCliDeps = {
-      store: { list: () => [], addApiKey: () => { throw new Error('unused'); }, remove: () => false },
-      askHidden: async () => '',
-      log: line => lines.push(line),
-      autoSettings: change => {
-        current = { order: change.order?.split(',') ?? current.order };
-        return current;
-      },
-    };
-    await runAccountsCommand(['auto', '--order', 'deepseek,qwen-chat'], deps);
-    expect(lines).toEqual(['web order: deepseek,qwen-chat']);
-  });
 });
 
 describe('web chat models', () => {
@@ -117,31 +102,13 @@ describe('web chat models', () => {
     const db = openDatabase(':memory:');
     const settings = new GatewaySettings({ load: key => loadGatewaySetting(db, key), save: (key, value) => saveGatewaySetting(db, key, value) });
     expect(settings.webModels()).toEqual({});
-    settings.setWebModel('qwen-chat', 'qwen-chat/qwen3.8-max');
     settings.setWebModel('deepseek', 'deepseek-reasoner');
-    expect(new GatewaySettings({ load: key => loadGatewaySetting(db, key), save: () => {} }).webModels()).toEqual({ 'qwen-chat': 'qwen-chat/qwen3.8-max', deepseek: 'deepseek-reasoner' });
+    expect(new GatewaySettings({ load: key => loadGatewaySetting(db, key), save: () => {} }).webModels()).toEqual({ deepseek: 'deepseek-reasoner' });
     settings.setWebModel('deepseek', 'fastest');
-    expect(settings.webModels()).toEqual({ 'qwen-chat': 'qwen-chat/qwen3.8-max' });
+    expect(settings.webModels()).toEqual({});
     expect(() => settings.setWebModel('nvidia', 'x')).toThrow('Unknown web chat: nvidia');
-    expect(() => settings.setWebModel('qwen-chat', ' ')).toThrow('Give a model id');
+    expect(() => settings.setWebModel('qwen-chat', 'qwen-chat/qwen3.8-max')).toThrow('Unknown web chat: qwen-chat');
+    expect(() => settings.setWebModel('deepseek', ' ')).toThrow('Give a model id');
     expect(new GatewaySettings({ load: () => '["broken"]', save: () => {} }).webModels()).toEqual({});
-  });
-
-  test('the accounts CLI sets a web chat model', async () => {
-    const lines: string[] = [];
-    const seen: unknown[] = [];
-    const deps: AccountsCliDeps = {
-      store: { list: () => [], addApiKey: () => { throw new Error('unused'); }, remove: () => false },
-      askHidden: async () => '',
-      log: line => lines.push(line),
-      autoSettings: change => {
-        seen.push(change.model);
-        return { order: ['qwen-chat'], models: change.model ? { [change.model.chat]: change.model.model } : {} };
-      },
-    };
-    await runAccountsCommand(['auto', '--model', 'qwen-chat=qwen-chat/qwen3.8-max'], deps);
-    expect(seen).toEqual([{ chat: 'qwen-chat', model: 'qwen-chat/qwen3.8-max' }]);
-    expect(lines).toEqual(['web order: qwen-chat', 'web model qwen-chat: qwen-chat/qwen3.8-max']);
-    await expect(runAccountsCommand(['auto', '--model', 'qwen-chat'], deps)).rejects.toThrow('Use --model <chat>=<model>');
   });
 });

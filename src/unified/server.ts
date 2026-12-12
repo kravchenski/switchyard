@@ -5,13 +5,10 @@ import { loadConfig } from '../config.ts';
 import { serve } from 'bun';
 import { upgradeWebSocket, websocket } from 'hono/bun';
 import crypto from 'crypto';
-import path from 'node:path';
 
 import { isEmptyToolCallResponse } from '../providers/deepseek/client.ts';
-import { closeDeepSeekBridge } from '../providers/deepseek/bridge.ts';
-import { exitOnSignals } from '../utils/shutdown.ts';
 import { conversationalShellText, stripEmptyFences, stripLeadingCallTail, hasFabricatedTranscript, isBrokenToolCall, parseToolCallJson, recoverBrokenBashToolCall, stripFabricatedTranscript, stripRejectedToolCalls, toolsToPrompt } from '../core/tools/tool-calls.ts';
-import { bearerToken, isLocalRequest, parseOrigins, tokenMatches } from '../gateway/security.ts';
+import { bearerToken, isLocalPeer, isLocalRequest, parseOrigins, parsePeers, tokenMatches } from '../gateway/security.ts';
 import { chatResponseToResponses, responsesToChatRequest } from '../gateway/responses.ts';
 import { ResponsesStreamTranslator } from '../gateway/responses-stream.ts';
 import { anthropicError, anthropicToChatRequest, chatToAnthropicMessage, estimateInputTokens } from '../api/anthropic/messages.ts';
@@ -31,7 +28,6 @@ import type { ImageProvider } from '../core/images/images.ts';
 import { generateImages, listImageModels } from '../api/images.ts';
 import { createCloudflareImages } from '../providers/images/cloudflare.ts';
 import { createPollinationsImages } from '../providers/images/pollinations.ts';
-import { createQwenChatImages } from '../providers/images/qwen-chat.ts';
 import { collectChunks, ToolCallAssembler } from '../core/streaming/sse.ts';
 import { ProviderError, toHttpError } from '../core/providers/errors.ts';
 import { buildAgentChain, buildAutoChain } from '../core/router/auto-chain.ts';
@@ -40,11 +36,8 @@ import { AGENT_MODEL, AUTO_MODEL, chainFor, decisionIdOf, isVirtualModel, parseA
 import { collectImageUrls, stripImages } from '../core/providers/prompt.ts';
 import { describeImages, describeMessages, DescriptionCache } from '../core/providers/image-description.ts';
 import { conversationKey, SessionAffinity } from '../core/router/session-affinity.ts';
-import { listBrowserProfiles, loadGatewaySetting, loadModelStats, loadWebChatModels, saveWebChatModels, loadUnavailableModels, replaceUnavailableModels, loadProviderSetting, loadSignIn, saveGatewaySetting, saveProviderSetting, openDatabase, recordRequest, saveModelStat, saveSignIn, type RequestLog } from '../core/store/database.ts';
-import { WebSignInStatus } from '../core/accounts/sign-in-status.ts';
+import { loadGatewaySetting, loadModelStats, loadUnavailableModels, replaceUnavailableModels, loadProviderSetting, saveGatewaySetting, saveProviderSetting, openDatabase, recordRequest, saveModelStat, type RequestLog } from '../core/store/database.ts';
 import { ProviderSettings } from '../core/providers/settings.ts';
-import { WEB_CHAT_SITES } from '../providers/web-chat-sites.ts';
-import { parseQwenStream, QWEN_CHAT_SITE } from '../providers/qwen/web.ts';
 import { gatewayStatus } from '../core/status.ts';
 import { Metrics, requestIdFrom } from '../observability/metrics.ts';
 import type { Database } from 'bun:sqlite';
@@ -52,16 +45,20 @@ import { API_KEY_PROVIDERS, apiKeyProvider, createApiProvider, createNvidiaProvi
 import { CUSTOM_PROVIDERS_SETTING, customProviderDefinition, readCustomProviders } from '../providers/custom.ts';
 import { openCredentialStore, savedApiKey } from '../core/accounts/credential-store.ts';
 import { parseKeyList } from '../core/accounts/key-pool.ts';
-import { loadAccountsSecret } from '../core/secrets/accounts-secret.ts';
+import { accountsSecretFile, loadAccountsSecret, systemKeyring } from '../core/secrets/accounts-secret.ts';
+import { initAccountsSecret, resetAccountsSecret } from '../core/secrets/init.ts';
+import { CREDENTIALS_FILE } from '../core/accounts/credential-store.ts';
+import { buildOverview } from '../core/accounts/overview.ts';
+import { accountStates } from '../core/status.ts';
+import { addDeepSeekAccount, loadDeepSeekAccounts, removeDeepSeekAccount } from '../providers/deepseek/accounts.ts';
+import { checkDeepSeekToken } from '../providers/deepseek/auth.ts';
+import { apiKeyProviders, verifyProviderKey } from '../providers/catalog.ts';
+import { validateCustomProvider, type CustomProvider } from '../providers/custom.ts';
+import { AGENT_OPTIONS, type AgentOption } from '../core/settings/gateway-settings.ts';
+import { agentSetupOptions, installAgentIntegrations, loadAvailableModels } from '../agents/setup.ts';
+import { createAdminRoutes, type SecretState } from '../gateway/admin.ts';
+import { askPplxDecider, PPLX_DECIDER } from '../core/decisions/pplx.ts';
 import { createDeepSeekProvider } from '../providers/deepseek/provider.ts';
-import { BrowserChatSession, notSignedIn, type ChatSite, type WebChatModel } from '../browser/browser-chat.ts';
-import { listProfiles, profileDir } from '../browser/profiles.ts';
-import { ProfileRotation } from '../core/accounts/profile-rotation.ts';
-import { DEFAULT_PROFILE } from '../core/accounts/sign-in-status.ts';
-import { ARENA_CHAT_SITE, parseArenaStream } from '../providers/arena/web.ts';
-import { createBrowserChatProvider, type BrowserChatProviderConfig } from '../providers/browser-chat-provider.ts';
-import { parseZaiStream, ZAI_CHAT_SITE } from '../providers/glm/web.ts';
-import { KIMI_CHAT_SITE, parseKimiStream } from '../providers/kimi/web.ts';
 import { BrowserHub, type BridgeSocket } from '../browser-bridge/hub.ts';
 import { handleMcpPost } from '../browser-bridge/mcp.ts';
 
@@ -71,6 +68,7 @@ const port = config.UNIFIED_PORT;
 const host = config.HOST;
 const apiKey = config.GATEWAY_API_KEY;
 const trustedOrigins = parseOrigins(config.EXTENSION_ORIGINS);
+const trustedPeers = parsePeers(config.TRUSTED_PEERS);
 const maxBodyBytes = 25 * 1024 * 1024;
 
 const requestIds = new WeakMap<Request, string>();
@@ -91,7 +89,7 @@ app.use('*', async (c, next) => {
 
 app.use('*', async (c, next) => {
     if (c.req.path === '/health') return next();
-    if (!apiKey && !isLocalRequest(c.req.raw, trustedOrigins)) {
+    if (!apiKey && !(isLocalPeer(c.env, c.req.raw, trustedPeers) && isLocalRequest(c.req.raw, trustedOrigins))) {
         return c.json({ error: { message: 'Set GATEWAY_API_KEY to accept requests from other hosts or web pages', type: 'permission_error' } }, 403);
     }
     // Browsers cannot set headers on a WebSocket handshake, so the bridge may pass the key in the query.
@@ -113,161 +111,6 @@ export const registry = new ProviderRegistry()
 
 for (const definition of FREE_API_PROVIDERS) registry.register(createApiProvider(definition, {}, credentialStore));
 
-const browserSessions = new Map<string, BrowserChatSession>();
-const signIns = new WebSignInStatus({
-    load: (provider, profile) => loadSignIn(db(), provider, profile),
-    save: record => saveSignIn(db(), record),
-});
-
-const PROFILE_CACHE_MS = 30_000;
-let profileCache: { ids: string[]; readAt: number } | undefined;
-function accountProfiles() {
-    if (profileCache && Date.now() - profileCache.readAt < PROFILE_CACHE_MS) return profileCache.ids;
-    let ids = [DEFAULT_PROFILE];
-    try {
-        ids = listProfiles({ list: () => listBrowserProfiles(db()) }).map(profile => profile.id);
-    } catch (error) {
-        console.error('Accounts unavailable:', errorText(error));
-    }
-    profileCache = { ids, readAt: Date.now() };
-    return ids;
-}
-
-let webChatModels: Map<string, WebChatModel[]> | undefined;
-
-function webChatModelsFor(site: string) {
-    if (!webChatModels) {
-        try {
-            webChatModels = loadWebChatModels(db());
-        } catch (error) {
-            console.error('Web chat models unavailable:', errorText(error));
-            webChatModels = new Map();
-        }
-    }
-    return webChatModels.get(site);
-}
-
-function rememberWebChatModels(site: string, models: WebChatModel[]) {
-    if (JSON.stringify(webChatModelsFor(site)) === JSON.stringify(models)) return;
-    webChatModels!.set(site, models);
-    try {
-        saveWebChatModels(db(), site, models);
-    } catch (error) {
-        console.error('Failed to save web chat models:', errorText(error));
-    }
-    refreshModelLists().catch(error => console.error('Model list refresh failed:', errorText(error)));
-}
-
-function browserSession(profile: string) {
-    let session = browserSessions.get(profile);
-    if (!session) {
-        session = new BrowserChatSession({
-            profileDir: profileDir(profile),
-            firstChunkTimeoutMs: config.WEB_FIRST_CHUNK_TIMEOUT_MS,
-            minIntervalMs: config.WEB_CHAT_MIN_INTERVAL_MS,
-            onSignIn: (siteId, result) => {
-                const site = WEB_CHAT_SITES.find(entry => entry.id === siteId);
-                signIns.record(siteId, result.signedIn, result.signedIn || !site ? undefined : notSignedIn(site, result), profile);
-            },
-            onModels: rememberWebChatModels,
-        });
-        if (releasedProfiles.has(session.profileDir)) void session.suspend();
-        browserSessions.set(profile, session);
-    }
-    return session;
-}
-
-const rotation = new ProfileRotation(accountProfiles, signIns);
-
-const SIGN_IN_RECOVERY_COOLDOWN_MS = 60_000;
-
-function ensureWebChatSignIn(id: string, site: ChatSite) {
-    let running: Promise<void> | undefined;
-    let lastAttempt = 0;
-    return () => {
-        if (running) return running;
-        if (Date.now() - lastAttempt < SIGN_IN_RECOVERY_COOLDOWN_MS) return Promise.resolve();
-        lastAttempt = Date.now();
-        running = (async () => {
-            try {
-                const email = (process.env.LOGIN_EMAIL ?? '').trim();
-                const password = (process.env.LOGIN_PASSWORD ?? '').trim();
-                const credentials = email && password ? { email, password } : undefined;
-                for (const profile of accountProfiles()) {
-                    if (signIns.state(id, profile) === 'signed-in') continue;
-                    let result: { status: string; detail: string };
-                    try {
-                        result = await browserSession(profile).signIn(site, { credentials });
-                    } catch (error) {
-                        result = { status: 'failed', detail: errorText(error) };
-                    }
-                    const signedIn = result.status === 'signed-in' || result.status === 'logged-in';
-                    signIns.record(id, signedIn, signedIn ? undefined : result.detail.slice(0, 300), profile);
-                    if (signedIn) return;
-                }
-            } catch (error) {
-                console.error(`Sign-in recovery for ${id} failed:`, errorText(error));
-            } finally {
-                running = undefined;
-            }
-        })();
-        return running;
-    };
-}
-
-const conversationPins = new Map<string, string>();
-const CONVERSATION_PIN_LIMIT = 512;
-
-function webConversationKey(request: ChatRequest) {
-    if (request.conversationId) return `id:${request.conversationId}`;
-    const key = request.messages ? conversationKey(request.messages) : undefined;
-    return key ? `msg:${key}` : undefined;
-}
-
-function pinConversation(request: ChatRequest, profile: string) {
-    const key = webConversationKey(request);
-    if (!key) return;
-    if (conversationPins.size >= CONVERSATION_PIN_LIMIT && !conversationPins.has(key)) {
-        const oldest = conversationPins.keys().next().value;
-        if (oldest !== undefined) conversationPins.delete(oldest);
-    }
-    conversationPins.set(key, profile);
-}
-
-function registerWebChat(id: string, ownedBy: string, site: ChatSite, parse: BrowserChatProviderConfig['parse']) {
-    const ensureSignIn = ensureWebChatSignIn(id, site);
-    registry.register(createBrowserChatProvider({
-        id,
-        ownedBy,
-        model: id,
-        site,
-        parse,
-        sessions: () => rotation.order(id).map(profile => ({ profile, session: browserSession(profile) })),
-        sessionsFor: request => {
-            const key = webConversationKey(request);
-            const pinned = key ? conversationPins.get(key) : undefined;
-            if (!pinned) return rotation.order(id).map(profile => ({ profile, session: browserSession(profile) }));
-            let entries = rotation.order(id).map(profile => ({ profile, session: browserSession(profile) }));
-            if (!entries.some(entry => entry.profile === pinned)) {
-                entries = [{ profile: pinned, session: browserSession(pinned) }, ...entries];
-            }
-            const continuation = Boolean(request.conversationId) || (request.messages?.length ?? 0) > 1;
-            const first = entries.find(entry => entry.profile === pinned)!;
-            return continuation ? [first] : [first, ...entries.filter(entry => entry !== first)];
-        },
-        health: () => signIns.health(id, accountProfiles()),
-        onResult: (profile, ok) => ok ? rotation.succeeded(id, profile) : rotation.failed(id, profile),
-        models: () => webChatModelsFor(site.id),
-        ensureSignIn,
-        pin: pinConversation,
-    }));
-}
-
-registerWebChat('qwen-chat', 'qwen-web', QWEN_CHAT_SITE, parseQwenStream);
-registerWebChat('glm-chat', 'z-ai-web', ZAI_CHAT_SITE, parseZaiStream);
-registerWebChat('kimi-chat', 'kimi-web', KIMI_CHAT_SITE, parseKimiStream);
-registerWebChat('arena-chat', 'arena-web', ARENA_CHAT_SITE, parseArenaStream);
-
 const providerSettings = new ProviderSettings({
     load: provider => loadProviderSetting(db(), provider),
     save: setting => saveProviderSetting(db(), setting),
@@ -284,6 +127,7 @@ export const router = new SmartRouter(registry, parseAutoModels(config.AUTO_MODE
     onDecision: decision => decisions.add(decision),
     firstChunkTimeoutMs: config.AUTO_FIRST_CHUNK_TIMEOUT_MS,
     webFirstChunkTimeoutMs: config.WEB_FIRST_CHUNK_TIMEOUT_MS,
+    hedgeAfterMs: config.AUTO_HEDGE_AFTER_MS,
     autoEnabled: provider => providerSettings.autoEnabled(provider),
     prepareAuto: () => {
         if (chainSettings() !== chainOrder) rebuildAutoChain();
@@ -393,8 +237,6 @@ async function refreshModelLists() {
     rebuildAutoChain();
 }
 
-const VISION_FIRST = 'qwen-chat';
-
 let chainOrder: string | undefined;
 
 function chainSettings() {
@@ -413,7 +255,7 @@ function rebuildAutoChain() {
         return [{ id: entry.id, provider: provider.id, fallback: provider.fallback ?? false, vision: capabilities.vision, nativeTools: capabilities.nativeTools }];
     });
     if (!config.AUTO_MODELS) router.setAutoModels(buildAutoChain(candidates, registry.stats, isAvailable, webOrder, webModels));
-    router.setChain(VISION_MODEL, buildAutoChain(candidates.filter(candidate => candidate.vision), registry.stats, isAvailable, [VISION_FIRST, ...webOrder], webModels));
+    router.setChain(VISION_MODEL, buildAutoChain(candidates.filter(candidate => candidate.vision), registry.stats, isAvailable, webOrder, webModels));
     router.setChain(AGENT_MODEL, buildAgentChain(candidates, registry.stats, router.autoChain(), isAvailable));
 }
 
@@ -860,42 +702,100 @@ app.get(BROWSER_BRIDGE_PATH, upgradeWebSocket(() => {
 
 app.get('/v1/gateway/browser', c => c.json(browserHub.status()));
 
-const PROFILE_RELEASE_MS = 30 * 60_000;
-const releasedProfiles = new Map<string, ReturnType<typeof setTimeout>>();
+let secretState: SecretState = 'missing';
 
-function sessionsForProfile(dir: string) {
-    const wanted = path.resolve(dir);
-    return [...browserSessions.values()].filter(session => session.profileDir === wanted);
+async function openAccountsSecret() {
+    const options = { secretFile: accountsSecretFile(), envFile: '.env', env: {}, keyring: systemKeyring, credentialsFile: CREDENTIALS_FILE };
+    secretState = await loadAccountsSecret();
+    if (secretState === 'missing') {
+        await initAccountsSecret(options);
+        secretState = await loadAccountsSecret();
+    }
 }
 
-function resumeProfile(dir: string) {
-    const wanted = path.resolve(dir);
-    clearTimeout(releasedProfiles.get(wanted));
-    releasedProfiles.delete(wanted);
-    for (const session of sessionsForProfile(wanted)) session.resume();
+function customProviders() {
+    return readCustomProviders(loadGatewaySetting(db(), CUSTOM_PROVIDERS_SETTING));
 }
 
-async function profileDirFrom(c: Context) {
-    const body = await c.req.json().catch(() => null) as { profileDir?: unknown } | null;
-    return typeof body?.profileDir === 'string' && body.profileDir ? path.resolve(body.profileDir) : undefined;
+function saveCustomProviders(providers: CustomProvider[]) {
+    saveGatewaySetting(db(), CUSTOM_PROVIDERS_SETTING, JSON.stringify(providers));
 }
 
-app.post('/v1/gateway/browser/release', async c => {
-    const dir = await profileDirFrom(c);
-    if (!dir) return c.json({ error: { message: 'profileDir is required', type: 'invalid_request_error' } }, 400);
-    const sessions = sessionsForProfile(dir);
-    await Promise.all(sessions.map(session => session.suspend()));
-    clearTimeout(releasedProfiles.get(dir));
-    releasedProfiles.set(dir, setTimeout(() => resumeProfile(dir), PROFILE_RELEASE_MS));
-    return c.json({ released: sessions.length > 0 });
-});
-
-app.post('/v1/gateway/browser/resume', async c => {
-    const dir = await profileDirFrom(c);
-    if (!dir) return c.json({ error: { message: 'profileDir is required', type: 'invalid_request_error' } }, 400);
-    resumeProfile(dir);
-    return c.json({ resumed: true });
-});
+app.route('/v1/gateway', createAdminRoutes({
+    store: credentialStore,
+    isApiKeyProvider: provider => Boolean(apiKeyProvider(provider)),
+    accountLabel: provider => apiKeyProvider(provider)?.account?.label,
+    verifyApiKey: (provider, apiKey) => verifyProviderKey(apiKeyProvider(provider)!, apiKey),
+    deepseek: {
+        add: async token => {
+            const rejected = await checkDeepSeekToken(token);
+            if (rejected) throw new Error(`DeepSeek did not accept this token: ${rejected}`);
+            const id = loadDeepSeekAccounts().find(account => account.token === token)?.id ?? `deepseek_${Date.now()}`;
+            addDeepSeekAccount({ id, token, cookies: [], invalid: false, resetAt: null });
+            return id;
+        },
+        list: () => loadDeepSeekAccounts().map(({ id }) => ({ id })),
+        remove: removeDeepSeekAccount,
+    },
+    overview: () => buildOverview({
+        env: process.env,
+        credentials: () => credentialStore.list(),
+        deepseekAccounts: loadDeepSeekAccounts,
+        accountStates: () => accountStates(db()),
+        apiKeyProviders: apiKeyProviders(),
+        autoEnabled: provider => providerSettings.autoEnabled(provider),
+    }),
+    secret: {
+        state: () => secretState,
+        reset: async () => {
+            await resetAccountsSecret({ secretFile: accountsSecretFile(), envFile: '.env', env: {}, keyring: systemKeyring, credentialsFile: CREDENTIALS_FILE });
+            secretState = await loadAccountsSecret();
+            return secretState;
+        },
+    },
+    providerAuto: (provider, on) => {
+        if (provider !== 'deepseek' && !apiKeyProvider(provider)) throw new Error(`Unknown provider: ${provider}`);
+        return providerSettings.setAuto(provider, on).auto;
+    },
+    customProviders: {
+        list: customProviders,
+        add: input => {
+            const reserved = new Set(['deepseek', 'auto', 'vision', 'agent']);
+            const added = validateCustomProvider(input, id => reserved.has(id) || Boolean(apiKeyProvider(id)));
+            saveCustomProviders([...customProviders(), added]);
+            return added;
+        },
+        remove: id => {
+            const providers = customProviders();
+            if (!providers.some(provider => provider.id === id)) return false;
+            for (const entry of credentialStore.list().filter(entry => entry.provider === id)) credentialStore.remove(entry.id);
+            saveCustomProviders(providers.filter(provider => provider.id !== id));
+            return true;
+        },
+    },
+    autoSettings: change => {
+        if (change.order) gatewaySettings.setWebOrder(change.order.join(','));
+        if (change.model) gatewaySettings.setWebModel(change.model.chat, change.model.model);
+        for (const [name, on] of Object.entries(change.agents ?? {})) gatewaySettings.setAgentOption(name, on ? 'on' : 'off');
+        return {
+            order: gatewaySettings.webOrder(),
+            models: gatewaySettings.webModels(),
+            agents: Object.fromEntries(Object.keys(AGENT_OPTIONS).map(name => [name, gatewaySettings.agentOption(name as AgentOption)])),
+        };
+    },
+    installAgents: async input => {
+        const agents = Array.isArray(input.agents) ? input.agents.filter((agent): agent is string => typeof agent === 'string') : undefined;
+        const options = agentSetupOptions({ agents, browserTools: input.browserTools === true, apiKey: apiKey || undefined, baseUrl: `http://127.0.0.1:${config.UNIFIED_PORT}/v1` });
+        const available = await loadAvailableModels(options.baseUrl, options.apiKey);
+        return installAgentIntegrations(options, available.ids, available.images);
+    },
+    trusted: c => Boolean(apiKey) || isLocalPeer(c.env, c.req.raw, trustedPeers),
+    changed: async () => {
+        syncCustomProviders();
+        forgetSavedKeys();
+        await refreshModelLists();
+    },
+}));
 
 app.post('/mcp', async (c) => {
     let body: unknown;
@@ -1080,11 +980,6 @@ app.post('/api/v1/chat/completions', async (c) => {
 });
 
 const imageProviders: ImageProvider[] = [
-    createQwenChatImages(
-        () => rotation.order('qwen-chat').map(profile => ({ profile, session: browserSession(profile) })),
-        () => signIns.health('qwen-chat', accountProfiles()).available,
-        ensureWebChatSignIn('qwen-chat', QWEN_CHAT_SITE),
-    ),
     createCloudflareImages(apiKeyProvider('cloudflare')!, () => parseKeyList(process.env.CLOUDFLARE_API_KEY)[0] ?? savedApiKey(credentialStore, 'cloudflare')),
     createPollinationsImages(),
 ];
@@ -1125,8 +1020,21 @@ async function completeDecision(messages: ChatMessage[], read: (text: string) =>
     throw new ProviderError(failures.length ? `No decision model answered: ${failures.join('; ')}` : 'No API model is available for decisions', 'unavailable', 503);
 }
 
+const deciderKey = () => process.env.NVIDIA_API_KEY?.split(',')[0]?.trim() || credentialStore.list('nvidia')[0]?.token;
+
+async function decideFirstWithPplx(request: DecisionRequest) {
+    if (!request.model || request.model === PPLX_DECIDER) {
+        try {
+            return { model: PPLX_DECIDER, answers: await askPplxDecider(request, { key: deciderKey }) };
+        } catch (error) {
+            console.warn('Perplexity Decider unavailable, using a chat model:', errorText(error));
+        }
+    }
+    return decide(request, (messages, read) => completeDecision(messages, read, request.model === PPLX_DECIDER ? undefined : request.model));
+}
+
 const toolSelector = new ToolSelector((request, questions) =>
-    decide({ state: { request: request.slice(0, 4_000) }, questions }, (messages, read) => completeDecision(messages, read)).then(result => result.answers));
+    decideFirstWithPplx({ state: { request: request.slice(0, 4_000) }, questions }).then(result => result.answers));
 
 async function handleDecision(c: Context) {
     let request: DecisionRequest;
@@ -1137,7 +1045,7 @@ async function handleDecision(c: Context) {
         return c.json({ error: { message, type } }, status as ContentfulStatusCode);
     }
     try {
-        const { model, answers } = await decide(request, (messages, read) => completeDecision(messages, read, request.model));
+        const { model, answers } = await decideFirstWithPplx(request);
         return c.json({ id: `decision-${crypto.randomUUID()}`, object: 'decision', model, answers });
     } catch (error) {
         const { status, type, message } = toHttpError(error);
@@ -1322,22 +1230,8 @@ app.post('/v1/messages/count_tokens', async (c) => {
 app.post('/v1/responses', handleResponses);
 app.post('/api/v1/responses', handleResponses);
 
-async function warmWebChats() {
-    if (config.WEB_CHAT_WARMUP === 'off') return;
-    for (const site of WEB_CHAT_SITES) {
-        const profile = rotation.order(site.id)[0];
-        if (!profile || !providerSettings.autoEnabled(site.id)) continue;
-        try {
-            await browserSession(profile).warm(site);
-        } catch (error) {
-            console.error(`Warm-up of ${site.id} failed:`, errorText(error));
-        }
-    }
-}
-
 export async function startUnifiedServer() {
-    exitOnSignals(() => [...[...browserSessions.values()].map(session => () => session.close()), closeDeepSeekBridge]);
-    await loadAccountsSecret();
+    await openAccountsSecret();
     loadModelStatistics();
     syncCustomProviders();
     await refreshModelLists();
@@ -1351,7 +1245,6 @@ export async function startUnifiedServer() {
         idleTimeout: 255,
         websocket,
     });
-    void warmWebChats();
 
     console.log(`
   Switchyard — OpenAI- and Anthropic-compatible API
@@ -1359,8 +1252,8 @@ export async function startUnifiedServer() {
   Endpoint: http://${host === '0.0.0.0' ? 'localhost' : host}:${port}
   Models:   ${modelCount} total (fetched from upstream APIs)
 
-  Providers: deepseek ${WEB_CHAT_SITES.map(site => site.id).join(' ')} (browser); ${API_KEY_PROVIDERS.map(provider => provider.id).join(' ')} (API keys, fallback)
-  API providers need a key in .env or: bun run account add <provider> --api-key
+  Providers: deepseek (web chat); ${API_KEY_PROVIDERS.map(provider => provider.id).join(' ')} (API keys, fallback)
+  API providers need a key in .env or in the desktop app
 
   ${apiKey ? 'API key required (GATEWAY_API_KEY).' : 'No API key required. Set GATEWAY_API_KEY to protect the API.'} Configure OpenCode:
     OPENCODE_API_URL=http://${host === '0.0.0.0' ? 'localhost' : host}:${port}

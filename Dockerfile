@@ -9,13 +9,12 @@ FROM oven/bun:1.4.2-slim AS runtime
 
 ENV NODE_ENV=production \
     UNIFIED_PORT=3260 \
-    HOST=0.0.0.0 \
-    CHROME_PATH=/usr/bin/chromium
+    HOST=0.0.0.0
 
 WORKDIR /app
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends chromium ca-certificates fonts-liberation \
+ && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=base /app/node_modules ./node_modules

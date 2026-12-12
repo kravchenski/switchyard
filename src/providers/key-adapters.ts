@@ -68,12 +68,6 @@ export const KEY_ADAPTERS: ProviderKeyAdapter[] = [
   { provider: 'cerebras', keyUrl: keyUrl('cerebras'), keyPattern: /^csk-[A-Za-z0-9_-]{20,}$/, ...common },
   { provider: 'mistral', keyUrl: keyUrl('mistral'), keyPattern: /^[a-f0-9]{32}$/, ...common },
   { provider: 'sambanova', keyUrl: keyUrl('sambanova'), keyPattern: /^[A-Za-z0-9]{32,64}$/, ...common },
-  {
-    provider: 'github-models',
-    keyUrl: keyUrl('github-models'),
-    keyPattern: /^(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}$|^github_pat_[A-Za-z0-9_]{20,}$/,
-    ...common,
-  },
   { provider: 'huggingface', keyUrl: keyUrl('huggingface'), keyPattern: /^hf_[A-Za-z0-9]{30,}$/, ...common },
   { provider: 'bigmodel', keyUrl: keyUrl('bigmodel'), keyPattern: /^[a-f0-9]{32}(?:\.[A-Za-z0-9_-]{8,})?$/, ...common },
   { provider: 'cohere', keyUrl: keyUrl('cohere'), keyPattern: /^(?:cohere_[A-Za-z0-9]{20,}|[A-Za-z0-9]{34,})$/, ...common },

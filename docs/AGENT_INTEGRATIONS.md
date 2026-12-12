@@ -1,11 +1,7 @@
 # AI Agent Integrations
 
-FreeQwenApi includes one cross-platform setup command for popular coding agents:
-
-```text
-bun run setup:agents -- --dry-run
-bun run setup:agents
-```
+In the desktop app, **Settings → Connect an agent** writes the config of pi,
+Claude Code, OpenCode or Codex and registers the Chrome browser tools for it.
 
 The installer discovers models from the running unified gateway and falls back
 to the repository model list when the gateway is offline. It never silently
@@ -36,24 +32,14 @@ generated LiteLLM bridge configuration.
 
 ## Installer Options
 
-```text
-bun run setup:agents -- --agent pi,opencode,hermes
-bun run setup:agents -- --agent claude-code,roo-code
-bun run setup:agents -- --agent codex
-bun run setup:agents -- --base-url http://127.0.0.1:3260/api
-bun run setup:agents -- --bridge-url http://127.0.0.1:4000
-bun run setup:agents -- --api-key dummy-key
-bun run setup:agents -- --home /custom/home
-bun run setup:agents -- --allow-commands
-bun run setup:agents -- --browser-tools
-bun run setup:agents -- --help
-```
+The desktop app calls `POST /v1/gateway/agents` with `{"agents": ["pi"], "browserTools": true}`.
+Only native clients may call it: requests with an `Origin` or `Sec-Fetch-Site` header are refused.
 
 By default the installer adds `"permission": { "bash": "ask", "webfetch": "ask" }`
 to the OpenCode config, so OpenCode asks before it runs a shell command or fetches
 a URL. Web chat answers can repeat instructions from files and pages in the
 agent's context, and this keeps a person in the loop. Permissions you already set
-are kept. `--allow-commands` leaves the OpenCode permissions alone. pi has no
+are kept. pi has no
 approval prompts, so run it in a container or a throwaway checkout.
 
 The same commands work in Bash, zsh, PowerShell, and Command Prompt.
@@ -134,8 +120,6 @@ and reference files live under `~/.freeqwenapi/`:
 ├── litellm.yaml
 └── openai.env
 ```
-
-Use `bun run setup:pi` when only Pi Agent needs to be synchronized.
 
 ## Upstream References
 

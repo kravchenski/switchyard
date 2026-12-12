@@ -16,7 +16,6 @@ The model list comes from `GET /v1/models`. Useful choices:
 
 - `auto` — first available model with automatic fallback
 - `deepseek-default`, `deepseek-reasoner` — DeepSeek web
-- `glm-chat`, `kimi-chat` — GLM and Kimi through your signed-in browser
 - `meta/*`, `nvidia/*`, `deepseek-ai/*`, … — NVIDIA fallback (every chat model your key can use)
 
 ## 3. Docker

@@ -51,7 +51,7 @@ function toolServer(name: string, prefixes: Map<string, number>) {
   return prefix && (prefixes.get(prefix) ?? 0) > 1 ? prefix : undefined;
 }
 
-export function mentionedTools(request: string, tools: Tool[]) {
+function mentionedTools(request: string, tools: Tool[]) {
   const text = request.toLowerCase();
   const names = tools.map(tool => toolName(tool).toLowerCase());
   const prefixes = new Map<string, number>();

@@ -1,14 +1,15 @@
-use serde::Deserialize;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
 
 use crate::status::ProviderStatus;
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct ProviderOverview {
     pub id: String,
     pub kind: String,
     pub state: String,
     pub detail: String,
-    pub fix: Option<String>,
     #[serde(default = "enabled")]
     pub auto: bool,
     pub url: Option<String>,
@@ -22,6 +23,18 @@ pub struct ProviderOverview {
 
 fn enabled() -> bool {
     true
+}
+
+const CACHE_FILE: &str = "providers.json";
+
+pub fn load_cached(root: &Path) -> Vec<ProviderOverview> {
+    std::fs::read_to_string(root.join(CACHE_FILE)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+pub fn save_cached(root: &Path, rows: &[ProviderOverview]) {
+    if let Ok(text) = serde_json::to_string(rows) {
+        let _ = std::fs::write(root.join(CACHE_FILE), text);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,11 +58,6 @@ impl Activity {
     }
 }
 
-pub fn parse_overview(output: &str) -> Result<Vec<ProviderOverview>, String> {
-    let start = output.find('[').ok_or_else(|| "Unexpected accounts output".to_string())?;
-    serde_json::from_str(&output[start..]).map_err(|error| format!("Unexpected accounts output: {error}"))
-}
-
 pub fn activity(overview: &ProviderOverview, live: Option<&ProviderStatus>) -> Activity {
     if overview.kind == "api-key" && overview.state == "not-connected" {
         return Activity::NotConnected;
@@ -61,7 +69,6 @@ pub fn activity(overview: &ProviderOverview, live: Option<&ProviderStatus>) -> A
         "connected" => Activity::Active,
         "degraded" => Activity::Degraded,
         "not-connected" => Activity::Inactive,
-        _ if live.is_some_and(|live| live.available) && overview.kind == "web" => Activity::Active,
         _ => Activity::Unknown,
     }
 }
@@ -74,16 +81,13 @@ pub fn detail(overview: &ProviderOverview, live: Option<&ProviderStatus>) -> Str
 }
 
 pub fn needs_sign_in(overview: &ProviderOverview, live: Option<&ProviderStatus>) -> bool {
-    matches!(overview.kind.as_str(), "web" | "account") && overview.auto && activity(overview, live) == Activity::Inactive
+    overview.kind == "account" && overview.auto && activity(overview, live) == Activity::Inactive
 }
 
 pub fn display_name(id: &str) -> &str {
     match id {
-        "qwen" | "qwen-chat" => "Qwen Chat",
+        "qwen" => "Qwen",
         "deepseek" => "DeepSeek Chat",
-        "glm-chat" => "GLM Chat",
-        "kimi-chat" => "Kimi Chat",
-        "arena-chat" => "Arena Chat",
         "nvidia" => "NVIDIA",
         "openrouter" => "OpenRouter",
         "groq" => "Groq",
@@ -108,20 +112,8 @@ pub fn display_name(id: &str) -> &str {
     }
 }
 
-pub fn kind_label(kind: &str) -> &str {
-    match kind {
-        "web" | "account" => "Chat",
-        "api-key" => "API key",
-        other => other,
-    }
-}
-
 pub fn token_location(id: &str) -> &str {
     match id {
-        "qwen-chat" => "Local Storage > https://chat.qwen.ai and copy \"token\"",
-        "glm-chat" => "Local Storage > https://chat.z.ai and copy \"token\"",
-        "kimi-chat" => "Local Storage > https://www.kimi.ai and copy \"refresh_token\"",
-        "arena-chat" => "Cookies > https://arena.ai and copy \"arena-auth-prod-v1.0\" (paste \"arena-auth-prod-v1.1\", if any, right after it)",
         "deepseek" => "Local Storage > https://chat.deepseek.com and copy \"userToken\"",
         _ => "Local Storage of the chat site and copy its sign-in token",
     }
@@ -131,8 +123,21 @@ pub fn token_location(id: &str) -> &str {
 mod tests {
     use super::*;
 
-    fn row(id: &str, kind: &str, state: &str, fix: Option<&str>) -> ProviderOverview {
-        ProviderOverview { id: id.into(), kind: kind.into(), state: state.into(), detail: "d".into(), fix: fix.map(Into::into), auto: true, url: None, account_label: None, label: None, custom: false }
+    fn row(id: &str, kind: &str, state: &str) -> ProviderOverview {
+        ProviderOverview { id: id.into(), kind: kind.into(), state: state.into(), detail: "d".into(), auto: true, url: None, account_label: None, label: None, custom: false }
+    }
+
+    #[test]
+    fn remembers_the_last_provider_list_for_the_next_launch() {
+        let dir = std::env::temp_dir().join(format!("switchyard-overview-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(load_cached(&dir).is_empty());
+        let rows = vec![row("deepseek", "account", "ready"), row("nvidia", "api-key", "ready")];
+        save_cached(&dir, &rows);
+        assert_eq!(load_cached(&dir), rows);
+        std::fs::write(dir.join(CACHE_FILE), "not json").unwrap();
+        assert!(load_cached(&dir).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn live(available: bool, reason: Option<&str>) -> ProviderStatus {
@@ -141,49 +146,24 @@ mod tests {
 
     #[test]
     fn asks_to_sign_in_again_only_for_signed_out_chats_in_auto() {
-        let signed_out = row("qwen-chat", "web", "not-connected", Some("bun run account open"));
+        let signed_out = row("deepseek", "account", "not-connected");
         assert!(needs_sign_in(&signed_out, None));
         assert!(!needs_sign_in(&ProviderOverview { auto: false, ..signed_out.clone() }, None));
-        assert!(!needs_sign_in(&row("qwen-chat", "web", "connected", None), Some(&live(true, None))));
-        assert!(needs_sign_in(&row("deepseek", "account", "connected", None), Some(&live(false, Some("token expired")))));
-        assert!(!needs_sign_in(&row("nvidia", "api-key", "not-connected", None), None));
-    }
-
-    #[test]
-    fn parses_cli_json_after_the_script_banner() {
-        let output = "$ bun run scripts/accounts.ts --json\n[{\"id\":\"nvidia\",\"kind\":\"api-key\",\"state\":\"connected\",\"detail\":\"API key (environment)\",\"auto\":false},{\"id\":\"glm-chat\",\"kind\":\"web\",\"state\":\"unknown\",\"detail\":\"d\",\"url\":\"https://chat.z.ai/\"}]";
-        let rows = parse_overview(output).unwrap();
-        assert_eq!(rows[0], ProviderOverview {
-            id: "nvidia".into(),
-            kind: "api-key".into(),
-            state: "connected".into(),
-            detail: "API key (environment)".into(),
-            fix: None,
-            auto: false,
-            url: None,
-            account_label: None,
-            label: None,
-            custom: false,
-        });
-        assert!(rows[1].auto);
-        let custom = parse_overview("[{\"id\":\"lab\",\"kind\":\"api-key\",\"state\":\"connected\",\"detail\":\"d\",\"label\":\"My Lab\",\"custom\":true}]").unwrap();
-        assert_eq!((custom[0].label.as_deref(), custom[0].custom), (Some("My Lab"), true));
-        assert_eq!(rows[1].url.as_deref(), Some("https://chat.z.ai/"));
-        assert!(parse_overview("no json").is_err());
+        assert!(!needs_sign_in(&row("deepseek", "account", "connected"), Some(&live(true, None))));
+        assert!(needs_sign_in(&row("deepseek", "account", "connected"), Some(&live(false, Some("token expired")))));
+        assert!(!needs_sign_in(&row("nvidia", "api-key", "not-connected"), None));
     }
 
     #[test]
     fn live_gateway_health_overrides_saved_state() {
-        let connected = row("glm-chat", "web", "connected", None);
+        let connected = row("deepseek", "account", "connected");
         assert_eq!(activity(&connected, None), Activity::Active);
         assert_eq!(activity(&connected, Some(&live(false, Some("expired")))), Activity::Inactive);
         assert_eq!(detail(&connected, Some(&live(false, Some("expired")))), "expired");
-        let unknown = row("kimi-chat", "web", "unknown", Some("bun run account status"));
-        assert_eq!(activity(&unknown, None), Activity::Unknown);
-        assert_eq!(activity(&unknown, Some(&live(true, None))), Activity::Active);
-        assert_eq!(activity(&row("qwen", "account", "degraded", None), None), Activity::Degraded);
-        assert_eq!(activity(&row("nvidia", "api-key", "not-connected", None), None), Activity::NotConnected);
-        assert_eq!(activity(&row("glm-chat", "web", "not-connected", None), None), Activity::Inactive);
-        assert_eq!(activity(&row("groq", "api-key", "not-connected", None), Some(&live(false, Some("GROQ_API_KEY is not set")))), Activity::NotConnected);
+        assert_eq!(activity(&row("deepseek", "account", "unknown"), None), Activity::Unknown);
+        assert_eq!(activity(&row("qwen", "account", "degraded"), None), Activity::Degraded);
+        assert_eq!(activity(&row("nvidia", "api-key", "not-connected"), None), Activity::NotConnected);
+        assert_eq!(activity(&row("deepseek", "account", "not-connected"), None), Activity::Inactive);
+        assert_eq!(activity(&row("groq", "api-key", "not-connected"), Some(&live(false, Some("GROQ_API_KEY is not set")))), Activity::NotConnected);
     }
 }

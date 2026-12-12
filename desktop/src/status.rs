@@ -54,7 +54,6 @@ pub struct AccountStatus {
     pub account_id: String,
     pub provider: String,
     pub status: String,
-    pub consecutive_failures: u32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -116,7 +115,7 @@ pub fn fetch_decision(base_url: &str, api_key: Option<&str>, id: i64) -> Result<
     }
     let mut response = request.call().map_err(|error| error.to_string())?;
     if response.status() == 404 {
-        return Err("The gateway was restarted since this request, so its routing details are gone.".into());
+        return Err("Routing details aren't available for this request.".into());
     }
     if !response.status().is_success() {
         return Err(format!("The gateway answered {}", response.status()));
@@ -254,6 +253,14 @@ pub fn relative_time(created_at_ms: i64, now_ms: i64) -> String {
     }
 }
 
+pub fn duration_label(ms: i64) -> String {
+    if ms < 1000 {
+        format!("{ms} ms")
+    } else {
+        format!("{:.1} s", ms as f64 / 1000.)
+    }
+}
+
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
@@ -313,7 +320,7 @@ mod tests {
                 "status": "success", "latencyMs": 812, "error": null}]
         }"#).unwrap();
         assert_eq!(status.providers[0].reason.as_deref(), Some("QWEN_TOKEN is not set"));
-        assert_eq!(status.accounts[0].consecutive_failures, 2);
+        assert_eq!(status.accounts[0].status, "cooldown");
         assert_eq!(status.requests[0].latency_ms, Some(812));
     }
 
@@ -341,5 +348,13 @@ mod tests {
         assert_eq!(relative_time(0, 7_200_000), "2h ago");
         assert_eq!(relative_time(0, 172_800_000), "2d ago");
         assert_eq!(relative_time(10_000, 0), "0s ago");
+    }
+
+    #[test]
+    fn formats_durations_in_one_unit_per_range() {
+        assert_eq!(duration_label(850), "850 ms");
+        assert_eq!(duration_label(999), "999 ms");
+        assert_eq!(duration_label(1_000), "1.0 s");
+        assert_eq!(duration_label(13_430), "13.4 s");
     }
 }

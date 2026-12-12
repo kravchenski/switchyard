@@ -100,7 +100,7 @@ describe('OpenAI-compatible providers', () => {
     const { calls, fetchFn } = recordingFetch(() => sseResponse([]));
     const nvidia = createNvidiaProvider({ env: {}, fetch: fetchFn });
 
-    expect(nvidia.health()).toEqual({ available: false, reason: 'NVIDIA_API_KEY is not set; or run: bun run account add nvidia --api-key' });
+    expect(nvidia.health()).toEqual({ available: false, reason: 'NVIDIA_API_KEY is not set; add a key on the provider page of the desktop app' });
     await expect(nvidia.stream({ model: 'moonshotai/kimi-k3', messages: [] })).rejects.toThrow('NVIDIA_API_KEY');
     expect(calls).toHaveLength(0);
   });
@@ -123,7 +123,7 @@ describe('OpenAI-compatible providers', () => {
       { id: 'meta/llama-4' },
     ] }));
     const nvidia = createNvidiaProvider({ env: { NVIDIA_API_KEY: 'n' }, fetch: fetchFn });
-    expect(await nvidia.listModels()).toEqual(['deepseek-ai/deepseek-v4.1-flash', 'z-ai/glm-5.3', 'meta/llama-4']);
+    expect(await nvidia.listModels()).toEqual(['deepseek-ai/deepseek-v4.1-flash', 'z-ai/glm-5.3']);
     expect(isNvidiaChatModel('nvidia/nemotron-3-super-120b-a12b')).toBeTrue();
     expect(isNvidiaChatModel('nvidia/llama-3.1-nemotron-safety-guard-8b-v3')).toBeFalse();
     expect(isNvidiaChatModel('nvidia/riva-translate-4b-instruct-v2')).toBeFalse();

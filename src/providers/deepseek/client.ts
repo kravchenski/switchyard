@@ -6,8 +6,7 @@ import { PersistentStringMap } from '../../utils/persistentMap.ts';
 import { ProviderError, upstreamError } from '../../core/providers/errors.ts';
 import { collectImageUrls, messagesToPrompt, toWebPrompt } from '../../core/providers/prompt.ts';
 import { browserHeaders } from '../../platform/browserUa.ts';
-import { bridgeFetch, deepSeekFetchOverride, type BridgeInit } from './bridge.ts';
-import { toAttachFiles, type AttachFile } from '../../browser/browser-chat.ts';
+import { toAttachFiles, type AttachFile } from '../../core/images/attach-files.ts';
 
 export { messagesToPrompt };
 
@@ -22,42 +21,16 @@ type ApiInit = {
     headers?: Record<string, string>;
     body?: string | FormData;
     signal?: AbortSignal;
-    stream?: boolean;
 };
 
-const nativeFetch = globalThis.fetch;
-
-async function apiFetch(account: DeepSeekAccount | null, url: string, init: ApiInit = {}): Promise<Response> {
-    const override = deepSeekFetchOverride();
-    if (override) return override(url, init as RequestInit);
-    if (globalThis.fetch !== nativeFetch) return fetch(url, init as RequestInit);
-    const bridgeInit: BridgeInit = { method: init.method, headers: init.headers };
-    if (typeof init.body === 'string') bridgeInit.body = init.body;
-    else if (init.body instanceof FormData) {
-        bridgeInit.parts = [];
-        const entries = init.body.entries() as Iterable<[string, string | File]>;
-        for (const [name, value] of entries) {
-            if (typeof value === 'string') bridgeInit.parts.push({ name, text: value });
-            else bridgeInit.parts.push({ name, filename: value.name, type: value.type, base64: Buffer.from(await value.arrayBuffer()).toString('base64') });
-        }
-    }
-    try {
-        return await bridgeFetch(account, BASE_URL, url, bridgeInit, init.stream);
-    } catch (error) {
-        if (process.env.DEEPSEEK_DIRECT_FETCH === '1') throw error;
-        return fetch(url, {
-            method: init.method,
-            headers: init.headers,
-            body: init.body,
-            signal: init.signal,
-        });
-    }
+function apiFetch(url: string, init: ApiInit = {}): Promise<Response> {
+    return fetch(url, { method: init.method, headers: init.headers, body: init.body, signal: init.signal });
 }
 
 export async function fetchDeepSeekModels(): Promise<string[]> {
     if (cachedDeepSeekModels) return cachedDeepSeekModels;
     try {
-        const response = await apiFetch(null, `${BASE_URL}/api/v0/models`, {
+        const response = await apiFetch(`${BASE_URL}/api/v0/models`, {
             headers: browserHeaders(),
             signal: AbortSignal.timeout(5000),
         });
@@ -88,7 +61,7 @@ export function envAccount(): DeepSeekAccount | null {
 
 function getAccount() {
     const account = getAvailableDeepSeekAccount() || envAccount();
-    if (!account) throw new ProviderError('No active DeepSeek accounts. Add one with bun run auth:deepseek.', 'unavailable');
+    if (!account) throw new ProviderError('No active DeepSeek accounts. Add one on the DeepSeek page of the desktop app.', 'unavailable');
     return account;
 }
 
@@ -109,7 +82,7 @@ function headers(account: DeepSeekAccount, extra: Record<string, string> = {}) {
 }
 
 async function createSession(account: DeepSeekAccount) {
-    const response = await apiFetch(account, `${BASE_URL}/api/v0/chat_session/create`, {
+    const response = await apiFetch(`${BASE_URL}/api/v0/chat_session/create`, {
         method: 'POST',
         headers: headers(account),
         body: '{}'
@@ -122,7 +95,7 @@ async function createSession(account: DeepSeekAccount) {
     const reason = completionRejection(body) ?? 'no chat session id';
     if (INVALID_TOKEN.test(reason)) {
         if (account.id !== 'env') markDeepSeekAccountInvalid(account.id);
-        throw new ProviderError(`DeepSeek rejected the account token (${reason}); sign in again: bun run auth:deepseek`, 'auth', 401);
+        throw new ProviderError(`DeepSeek rejected the account token (${reason}); paste a new token on the DeepSeek page of the desktop app`, 'auth', 401);
     }
     throw new ProviderError(`DeepSeek did not create a chat session: ${reason}`, 'upstream', 502);
 }
@@ -137,7 +110,7 @@ async function getSession(account: DeepSeekAccount, key: string) {
 }
 
 async function getPow(account: DeepSeekAccount, sessionId: string, targetPath = '/api/v0/chat/completion') {
-    const response = await apiFetch(account, `${BASE_URL}/api/v0/chat/create_pow_challenge`, {
+    const response = await apiFetch(`${BASE_URL}/api/v0/chat/create_pow_challenge`, {
         method: 'POST',
         headers: headers(account, { referer: `${BASE_URL}/a/chat/s/${sessionId}` }),
         body: JSON.stringify({ target_path: targetPath })
@@ -174,7 +147,7 @@ async function uploadImage(account: DeepSeekAccount, sessionId: string, file: At
     const { 'content-type': _json, ...rest } = headers(account, { referer: `${BASE_URL}/a/chat/s/${sessionId}`, 'x-ds-pow-response': pow });
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(file.buffer)], { type: file.mimeType }), file.name);
-    const response = await apiFetch(account, `${BASE_URL}${FILE_UPLOAD_PATH}`, { method: 'POST', headers: rest, body: form });
+    const response = await apiFetch(`${BASE_URL}${FILE_UPLOAD_PATH}`, { method: 'POST', headers: rest, body: form });
     if (response.status === 401 && account.id !== 'env') markDeepSeekAccountInvalid(account.id);
     if (!response.ok) throw await upstreamError('DeepSeek image upload', response);
     const body = await response.json();
@@ -207,7 +180,7 @@ function rememberFileId(key: string, id: string) {
     while (uploadedFiles.size > FILE_CACHE_LIMIT) uploadedFiles.delete(uploadedFiles.keys().next().value!);
 }
 
-export function forgetDeepSeekFiles(ids: string[]) {
+function forgetDeepSeekFiles(ids: string[]) {
     const stale = new Set(ids);
     for (const [key, entry] of uploadedFiles) if (stale.has(entry.id)) uploadedFiles.delete(key);
 }
@@ -216,7 +189,7 @@ async function waitForFiles(account: DeepSeekAccount, ids: string[]) {
     const deadline = Date.now() + FILE_READY_TIMEOUT_MS;
     while (Date.now() < deadline) {
         const query = ids.map(id => `file_ids=${encodeURIComponent(id)}`).join('&');
-        const response = await apiFetch(account, `${BASE_URL}/api/v0/file/fetch_files?${query}`, { headers: headers(account) });
+        const response = await apiFetch(`${BASE_URL}/api/v0/file/fetch_files?${query}`, { headers: headers(account) });
         if (!response.ok) throw await upstreamError('DeepSeek file status', response);
         const statuses = fileStatuses(await response.json());
         const failed = ids.find(id => /FAIL|ERROR/.test(statuses.get(id) ?? ''));
@@ -291,9 +264,8 @@ async function sendCompletion(account: DeepSeekAccount, key: string, messages: A
     const sessionId = await getSession(account, key);
     const [files, pow] = await Promise.all([attachImages(account, sessionId, messages), getPow(account, sessionId)]);
     const fileIds = files.ids;
-    const response = await apiFetch(account, `${BASE_URL}/api/v0/chat/completion`, {
+    const response = await apiFetch(`${BASE_URL}/api/v0/chat/completion`, {
         method: 'POST',
-        stream: true,
         headers: headers(account, {
             referer: `${BASE_URL}/a/chat/s/${sessionId}`,
             'x-ds-pow-response': pow,

@@ -9,7 +9,7 @@ const MAX_MODEL_ID = 160;
 export const AGENT_OPTIONS = { compact: true, tools: true, rtk: true } as const;
 export type AgentOption = keyof typeof AGENT_OPTIONS;
 
-const WEB_CHAT_ORDER = ['qwen-chat', 'deepseek', 'glm-chat', 'kimi-chat', 'arena-chat'] as const;
+const WEB_CHAT_ORDER = ['deepseek'] as const;
 
 function isAgentOption(value: string): value is AgentOption {
   return Object.hasOwn(AGENT_OPTIONS, value);
