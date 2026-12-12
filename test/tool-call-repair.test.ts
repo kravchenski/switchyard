@@ -6,6 +6,7 @@ import {
     stripEmptyFences,
     hasFabricatedTranscript,
     deniesTool,
+    describesShellCommand,
     hasRejectedToolCall,
     isUnparsedToolCall,
     isBrokenToolCall,
@@ -571,4 +572,22 @@ describe('empty DeepSeek DSML blocks', () => {
         expect(parseToolCallJson(filled, tools)?.map(call => JSON.parse(call.function.arguments))).toEqual([{ command: 'ls' }]);
         expect(isBrokenToolCall(filled, tools)).toBeFalse();
     });
+});
+
+describe('commands announced as text', () => {
+  const bash = [{ type: 'function', function: { name: 'bash', parameters: { type: 'object', properties: { command: { type: 'string' } } } } }];
+  const screenshot = "Let's call: read slides skill, bash check env.\n\n== python-pptx =='; python3 -c 'import pptx; print(getattr(pptx,\"version\",\"installed\"))' 2>&1 | tail -2; echo '== libreoffice =='; which soffice libreoffice 2>&1 | head -3";
+
+  test('catches an announced call followed by the command', () => {
+    expect(describesShellCommand(screenshot, bash)).toBeTrue();
+    expect(describesShellCommand('Let me check the Python version.\npython3 --version', bash)).toBeTrue();
+    expect(describesShellCommand("I'll run the tests:\n```bash\nbun test\n```", bash)).toBeFalse();
+  });
+
+  test('leaves final answers, other tools and real calls alone', () => {
+    expect(describesShellCommand('Done. To deploy later, run:\n```bash\nbun run build\n```', bash)).toBeFalse();
+    expect(describesShellCommand(screenshot, [{ type: 'function', function: { name: 'read' } }])).toBeFalse();
+    expect(describesShellCommand("Let me check.\n{\"tool_calls\":[{\"name\":\"bash\",\"arguments\":{\"command\":\"ls\"}}]}", bash)).toBeFalse();
+    expect(describesShellCommand("Let's check the logs and summarise them for you.", bash)).toBeFalse();
+  });
 });
