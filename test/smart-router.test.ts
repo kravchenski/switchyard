@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 
 import { ProviderError } from '../src/core/providers/errors.ts';
-import type { ChatChunk, Provider } from '../src/core/providers/provider.ts';
+import type { ChatChunk, ChatRequest, Provider } from '../src/core/providers/provider.ts';
 import { ProviderRegistry } from '../src/core/providers/registry.ts';
-import { chainFor, parseAutoModels, preferredRoute, SmartRouter } from '../src/core/router/smart-router.ts';
+import { chainFor, parseAutoModels, preferredRoute, SmartRouter, type SmartRouterOptions } from '../src/core/router/smart-router.ts';
 import { collectChunks } from '../src/core/streaming/sse.ts';
 
-type Behavior = 'ok' | 'fail-open' | 'fail-first-chunk' | 'fail-mid-stream' | 'empty' | 'flaky-unavailable' | 'fail-unavailable';
+type Behavior = 'ok' | 'fail-open' | 'fail-first-chunk' | 'fail-mid-stream' | 'empty' | 'thinks-only' | 'stall-mid-stream' | 'flaky-unavailable' | 'fail-unavailable';
 
-function provider(id: string, behavior: () => Behavior, available = true, calls: string[] = []): Provider {
+function provider(id: string, behavior: () => Behavior, available = true, calls: string[] = [], requests: ChatRequest[] = []): Provider {
   return {
     id,
     ownedBy: id,
@@ -16,8 +16,9 @@ function provider(id: string, behavior: () => Behavior, available = true, calls:
     listModels: async () => [`${id}-model`],
     capabilities: () => ({ nativeTools: false, reasoning: false, vision: false }),
     health: () => ({ available }),
-    async stream(request) {
+    async stream(request, options) {
       calls.push(request.model);
+      requests.push(request);
       const mode = behavior();
       if (mode === 'fail-open') throw new ProviderError(`${id} limited`, 'rate_limit', 429);
       if (mode === 'fail-unavailable') throw new ProviderError(`${id} warming up`, 'unavailable');
@@ -28,8 +29,13 @@ function provider(id: string, behavior: () => Behavior, available = true, calls:
         chunks: (async function* (): AsyncGenerator<ChatChunk> {
           if (mode === 'fail-first-chunk') throw new Error(`${id} reset`);
           if (mode === 'empty') return;
+          if (mode === 'thinks-only') {
+            yield { type: 'reasoning', text: 'hmm' };
+            return;
+          }
           yield { type: 'content', text: `${id}:1 ` };
           if (mode === 'fail-mid-stream') throw new Error(`${id} dropped`);
+          if (mode === 'stall-mid-stream') await new Promise((_, reject) => options?.signal?.addEventListener('abort', () => reject(new Error(`${id} aborted`))));
           yield { type: 'content', text: `${id}:2` };
         })(),
       };
@@ -37,16 +43,17 @@ function provider(id: string, behavior: () => Behavior, available = true, calls:
   };
 }
 
-function setup(behaviors: Record<string, Behavior>, unavailable: string[] = []) {
+function setup(behaviors: Record<string, Behavior>, unavailable: string[] = [], options: SmartRouterOptions = {}) {
   let now = 0;
   const calls: string[] = [];
+  const requests: ChatRequest[] = [];
   const registry = new ProviderRegistry();
   for (const id of Object.keys(behaviors)) {
-    registry.register(provider(id, () => behaviors[id]!, !unavailable.includes(id), calls));
+    registry.register(provider(id, () => behaviors[id]!, !unavailable.includes(id), calls, requests));
   }
-  const router = new SmartRouter(registry, Object.keys(behaviors).map(id => `${id}-model`), () => now);
-  const open = (model: string) => router.open(model, route => ({ model: route.model, messages: [] }));
-  return { router, calls, open, advance: (ms: number) => { now += ms; } };
+  const router = new SmartRouter(registry, Object.keys(behaviors).map(id => `${id}-model`), () => now, options);
+  const open = (model: string) => router.open(model, route => ({ model: route.model, messages: [{ role: 'user', content: 'hi' }] }));
+  return { router, calls, requests, open, advance: (ms: number) => { now += ms; } };
 }
 
 describe('SmartRouter', () => {
@@ -65,18 +72,41 @@ describe('SmartRouter', () => {
     expect(calls).toEqual(['a-model', 'b-model', 'c-model']);
   });
 
-  test('does not switch providers after output has started', async () => {
-    const { open } = setup({ a: 'fail-mid-stream', b: 'ok' });
+  test('auto continues on the next route when a reply drops mid-answer', async () => {
+    const { open, calls, requests } = setup({ a: 'fail-mid-stream', b: 'ok' });
     const routed = await open('auto');
-    expect(routed.route.model).toBe('a-model');
+    expect(await collectChunks(routed.chunks)).toMatchObject({ content: 'a:1 b:1 b:2' });
+    expect(calls).toEqual(['a-model', 'b-model']);
+    expect(requests[1]!.messages.slice(0, 2)).toEqual([{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'a:1 ' }]);
+    expect(requests[1]!.messages[2]).toMatchObject({ role: 'user' });
+  });
+
+  test('auto asks the next route when a reply is empty or only thinks', async () => {
+    const { open, calls, requests } = setup({ a: 'empty', b: 'thinks-only', c: 'ok' });
+    const routed = await open('auto');
+    expect(await collectChunks(routed.chunks)).toMatchObject({ content: 'c:1 c:2', reasoning: 'hmm' });
+    expect(calls).toEqual(['a-model', 'b-model', 'c-model']);
+    expect(requests[2]!.messages).toEqual([{ role: 'user', content: 'hi' }]);
+  });
+
+  test('auto continues on the next route when a reply stalls', async () => {
+    const { open, calls } = setup({ a: 'stall-mid-stream', b: 'ok' }, [], { firstChunkTimeoutMs: 20 });
+    const routed = await open('auto');
+    expect(await collectChunks(routed.chunks)).toMatchObject({ content: 'a:1 b:1 b:2' });
+    expect(calls).toEqual(['a-model', 'b-model']);
+  });
+
+  test('auto keeps the original error when no route is left to continue', async () => {
+    const { open } = setup({ a: 'fail-mid-stream' });
+    const routed = await open('auto');
     await expect(collectChunks(routed.chunks)).rejects.toThrow('a dropped');
   });
 
-  test('keeps empty streams as valid responses', async () => {
-    const { open } = setup({ a: 'empty', b: 'ok' });
-    const routed = await open('auto');
-    expect(routed.route.model).toBe('a-model');
-    expect(await collectChunks(routed.chunks)).toMatchObject({ content: '', reasoning: '' });
+  test('explicit models never continue on another route', async () => {
+    const { open, calls } = setup({ a: 'fail-mid-stream', b: 'ok' });
+    const routed = await open('a-model');
+    await expect(collectChunks(routed.chunks)).rejects.toThrow('a dropped');
+    expect(calls).toEqual(['a-model']);
   });
 
   test('cools down failed providers for auto routing', async () => {
@@ -126,6 +156,8 @@ describe('SmartRouter', () => {
     expect(router.knows('auto')).toBeTrue();
     expect(router.knows('a-anything')).toBeTrue();
     expect(router.knows('gpt-4')).toBeFalse();
+    expect(router.knows('vision')).toBeFalse();
+    expect(router.knows('agent')).toBeFalse();
   });
 });
 
@@ -140,8 +172,6 @@ describe('parseAutoModels', () => {
     const { router, open, calls } = setup({ a: 'ok', b: 'ok', c: 'ok' });
     router.setChain('vision', ['c-model']);
     router.setChain('agent', ['b-model', 'a-model']);
-    expect(router.knows('vision')).toBeTrue();
-    expect(router.knows('agent')).toBeTrue();
     expect((await open('vision')).route.model).toBe('c-model');
     expect((await open('agent')).route.model).toBe('b-model');
     expect((await open('auto')).route.model).toBe('a-model');
@@ -174,18 +204,17 @@ describe('parseAutoModels', () => {
 describe('chainFor', () => {
   const ready = () => true;
 
-  test('routes every virtual model by what the request carries', () => {
-    for (const model of ['auto', 'agent', 'vision']) {
-      expect(chainFor(model, { images: true, tools: true }, ready)).toBe('vision');
-      expect(chainFor(model, { images: false, tools: true }, ready)).toBe('agent');
-      expect(chainFor(model, { images: false, tools: false }, ready)).toBe('auto');
-    }
+  test('routes auto by what the request carries', () => {
+    expect(chainFor('auto', { images: true, tools: true }, ready)).toBe('vision');
+    expect(chainFor('auto', { images: false, tools: true }, ready)).toBe('agent');
+    expect(chainFor('auto', { images: false, tools: false }, ready)).toBe('auto');
   });
 
   test('keeps explicit models and skips empty chains', () => {
     expect(chainFor('qwen-chat/qwen3.8-max', { images: true, tools: true }, ready)).toBe('qwen-chat/qwen3.8-max');
-    expect(chainFor('agent', { images: true, tools: true }, chain => chain !== 'vision')).toBe('agent');
-    expect(chainFor('vision', { images: true, tools: false }, () => false)).toBe('auto');
+    expect(chainFor('vision', { images: true, tools: true }, ready)).toBe('vision');
+    expect(chainFor('auto', { images: true, tools: true }, chain => chain !== 'vision')).toBe('agent');
+    expect(chainFor('auto', { images: true, tools: false }, () => false)).toBe('auto');
   });
 });
 
