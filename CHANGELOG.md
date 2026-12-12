@@ -1,5 +1,114 @@
 # Changelog
 
+## [3.0.0](https://github.com/kravchenski/switchyard/compare/v2.22.1...v3.0.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **desktop:** manage keys and agents through the gateway admin API instead of the accounts sidecar
+* replace the accounts and agent setup CLI with a gateway admin API
+* **desktop:** dot-matrix yard home, top bar, splash and Fliege Mono
+* **desktop:** pixel and mono restyle with a four-color palette
+* **desktop:** soft redesign with Home, a provider grid and fewer pages
+* **desktop:** remove the Accounts page and browser sign-in
+* remove the headless browser and call DeepSeek directly with a pasted token
+* **providers:** remove the Qwen, GLM and Kimi web chats
+* **providers:** remove the Arena web chat from the gateway
+* **providers:** remove GitHub Models, retired on 2026-07-30
+
+### Features
+
+* **agents:** build science decks as atlas plates around real segmented 3D models ([cbb3899](https://github.com/kravchenski/switchyard/commit/cbb3899ffed35b67c306ba933b466fd1ca18f4c8))
+* **agents:** connect pi to the browser tools, a deck skill and Muse Ember ([c33bf31](https://github.com/kravchenski/switchyard/commit/c33bf31bcf22e605a2f96c63b09aa772f54c5adf))
+* **agents:** find credited pictures on Wikipedia, Commons, NASA and Openverse and export science decks to PowerPoint ([d56948c](https://github.com/kravchenski/switchyard/commit/d56948c2a8f7518b2b0f7275041a1d284e9db3bd))
+* **agents:** let science decks ask the audience to predict before a tour step and reveal points one at a time ([48e18b4](https://github.com/kravchenski/switchyard/commit/48e18b43529fd870fa1afa3a1d162878510350e7))
+* **agents:** let topic plates quiz the reader on finding and naming parts and isolate a selected part ([f0616ed](https://github.com/kravchenski/switchyard/commit/f0616ed3b13dda41212d0e9c5697e5ec40263035))
+* **agents:** list every NVIDIA flagship in the fallback agent config ([068016b](https://github.com/kravchenski/switchyard/commit/068016b13f8b9963c123a35e5d361f01b90dd2f1))
+* **agents:** show topic plates as a full-size model with a one-step tour, a part card, a parts search and a control dock ([d752f9f](https://github.com/kravchenski/switchyard/commit/d752f9f819c47d6c1657e02580fb9c7c6bf9c801))
+* **bench:** add a large project, a design deck and web research tasks ([9a26ee9](https://github.com/kravchenski/switchyard/commit/9a26ee9d0f8c2e4cd4eea833d400f63655f60a46))
+* **bench:** keep the files each task ended with ([db17a3c](https://github.com/kravchenski/switchyard/commit/db17a3c2738745e81dfb0b89b8fe143ec1908b16))
+* **bench:** measure how well each model works as a coding agent through the gateway ([31f7f26](https://github.com/kravchenski/switchyard/commit/31f7f265abb262caad37e1a6a268a2bd0abaabaa))
+* **bench:** measure how well each model works as a coding agent through the gateway ([203c5d1](https://github.com/kravchenski/switchyard/commit/203c5d1790ee1bcdab1ceb306a219b90e17fe196))
+* **decisions:** answer decisions and pick agent tools with Perplexity Decider v1.3 ([568f6e5](https://github.com/kravchenski/switchyard/commit/568f6e560cf75dca834ccc094a40328c9338f4b2))
+* desktop-only Switchyard with an admin API, new desktop design, flagship auto and science decks ([76677cc](https://github.com/kravchenski/switchyard/commit/76677cc40984b345c23f4165b620698f3b2d056a))
+* **desktop:** add a design system and apply it to the shell and provider page ([02bdeac](https://github.com/kravchenski/switchyard/commit/02bdeac7568a34db4cc3f91f0455ae007a17a2ee))
+* **desktop:** add empty states and a segmented theme control ([4955ab1](https://github.com/kravchenski/switchyard/commit/4955ab19d3ad7a3fc332a780a1a1be9dc69f3f7e))
+* **desktop:** dot-matrix yard home, top bar, splash and Fliege Mono ([45055cc](https://github.com/kravchenski/switchyard/commit/45055cc5fabbcf2b93a6284809ea87713801bd1f))
+* **desktop:** paste, choose or drop a logo picture, also when adding your own provider ([1e9b082](https://github.com/kravchenski/switchyard/commit/1e9b08208cafed1cd22aeee29a7b0c0241877962))
+* **desktop:** pixel and mono restyle with a four-color palette ([acaaf2b](https://github.com/kravchenski/switchyard/commit/acaaf2b0cf030bf5548df559b67726ff75bad76f))
+* **desktop:** soft redesign with Home, a provider grid and fewer pages ([45f483d](https://github.com/kravchenski/switchyard/commit/45f483d8895910cc624b17a2e87f1cd48aace140))
+* **desktop:** spring tabs and toasts, provider keys, picture logos in brand colors and a raster wordmark ([07f4185](https://github.com/kravchenski/switchyard/commit/07f418562d9ac08e210cd5ba4065dddd473baa18))
+* **models:** count Meta Muse Ember as a flagship ([fdb5f9a](https://github.com/kravchenski/switchyard/commit/fdb5f9a05fddad706bba80fea6e659e03dcfa4e3))
+* **providers:** offer only flagship models from API providers ([7c6bb7a](https://github.com/kravchenski/switchyard/commit/7c6bb7a0cf897e1b45b31539f99fea813a315d05))
+* **providers:** serve GLM-5 and DeepSeek V4 flagships from Z.AI, BigModel and Cloudflare ([a92629a](https://github.com/kravchenski/switchyard/commit/a92629ae020ec2dbd5df3818612416cbafd2049e))
+* **router:** rank a model lower when a hedged request outruns it ([289d91a](https://github.com/kravchenski/switchyard/commit/289d91a77700583cfb3b60fedea24d2769267f73))
+* **router:** start the next auto route when the first stays silent ([a30ddf1](https://github.com/kravchenski/switchyard/commit/a30ddf1919adbd66aa2c0c64355b076d058c2d57))
+
+
+### Bug Fixes
+
+* **agents:** embed deck data in the page script instead of reading it back from the DOM ([21e7e61](https://github.com/kravchenski/switchyard/commit/21e7e61afc6e9e165a65ab753db001639f5d589a))
+* **agents:** escape single quotes and the figure number in deck pages ([9d70ec5](https://github.com/kravchenski/switchyard/commit/9d70ec5004f9acd20f7556451180012b8befd668))
+* **agents:** parse LFM tool calls and bound decision latency ([e618014](https://github.com/kravchenski/switchyard/commit/e6180148aace3682e2c2c221e0db37363ca30f46))
+* **agents:** write deck reports and pages as UTF-8 with LF line endings on Windows ([580b6c6](https://github.com/kravchenski/switchyard/commit/580b6c6e49f9df07bff115047d5d11d7a4464a51))
+* **bench:** name an empty model reply in the failure reason ([2a8b823](https://github.com/kravchenski/switchyard/commit/2a8b823374572e48a63449b13b4a942a60f90b0c))
+* **bench:** report gateway errors apart from failed tasks and skip a provider that is down ([983c0a2](https://github.com/kravchenski/switchyard/commit/983c0a2395fdbf26974372000d150577c6a6484d))
+* **bench:** resolve the project root before checking that a file stays inside it ([6020f72](https://github.com/kravchenski/switchyard/commit/6020f72759df71e2d0e451784b6a123cea776c1b))
+* **bench:** treat timeouts as provider errors and keep the start of each final answer ([a0acb25](https://github.com/kravchenski/switchyard/commit/a0acb25595d4889470a02c846acc4871d7c743a5))
+* **cloudflare:** drop the paid and retired Workers AI models ([d7f854d](https://github.com/kravchenski/switchyard/commit/d7f854db864fa2afbe69b0d51b207cc3a95edffd))
+* **decisions:** parse LFM tool calls, bound decision latency and reserve a thinking budget ([aa65c98](https://github.com/kravchenski/switchyard/commit/aa65c9853ec564ead208053bb5d24efc1cef0320))
+* **decisions:** reserve thinking budget for reasoning models ([f475f68](https://github.com/kravchenski/switchyard/commit/f475f6842d6587ca9aaf634a32c2e16cbdaf52ce))
+* **deps:** update cookie to 0.18.3 ([65b8736](https://github.com/kravchenski/switchyard/commit/65b873657d6412fb0abaa5c0721959de52f8abb3))
+* **deps:** update smol-toml past the quadratic parse advisory ([2a6a29e](https://github.com/kravchenski/switchyard/commit/2a6a29e81c0ead623befd13589093f7223a55c80))
+* **desktop:** draw small provider marks as pixel logos so providers without an svg show one ([b806d4c](https://github.com/kravchenski/switchyard/commit/b806d4ce0b2a3c844070d6194dac45ae0d903981))
+* **desktop:** read Windows file URLs and drive paths when pasting a logo ([a70a060](https://github.com/kravchenski/switchyard/commit/a70a060ad91138bba5edabc105b26d2290126524))
+* **desktop:** show status only on problems, drop internal details and use one latency unit ([edc7d88](https://github.com/kravchenski/switchyard/commit/edc7d886bbb6012f35e3ccc2baf1f8928e8dda8a))
+* **desktop:** show the last known providers on the splash right away instead of waiting for the gateway ([e3506d9](https://github.com/kravchenski/switchyard/commit/e3506d907c19e1216d768d1158d9c6362e964d27))
+* **desktop:** start the gateway on launch so providers and saved accounts show without pressing Run ([2546dd4](https://github.com/kravchenski/switchyard/commit/2546dd4387696536eda1b6b1b9d081f601e53805))
+* **gateway:** accept admin changes only from this machine unless a gateway key is set ([d362e6a](https://github.com/kravchenski/switchyard/commit/d362e6a1e5c784c3f963afdfc816d86ffe0da1cd))
+* **gateway:** judge local requests by the connection address instead of the Host header ([f9272d6](https://github.com/kravchenski/switchyard/commit/f9272d62892806d5cb4da8d15d44dbf1688dc515))
+* **gateway:** let docker compose reach the gateway through the Docker bridge with TRUSTED_PEERS ([9fb511b](https://github.com/kravchenski/switchyard/commit/9fb511b23819c1142a1f41abe23a0b9b3663739c))
+* list and remove saved DeepSeek tokens in the desktop app and drop unused exports ([40064cd](https://github.com/kravchenski/switchyard/commit/40064cd0f82bffb6863b39abbd039f2b4db47302))
+* **models:** stop rating MiniMax and Gemini as small models ([037900f](https://github.com/kravchenski/switchyard/commit/037900f01ef7b7d88550b329d35688488eabb068))
+* **nvidia:** fall back to the models NVIDIA still serves for free ([3cd891a](https://github.com/kravchenski/switchyard/commit/3cd891a36f9c82a431b12960cc95770dc7179ad5))
+* **opencode-zen:** link to the generic key page instead of one workspace ([778d331](https://github.com/kravchenski/switchyard/commit/778d3311e822c74787add08920e702a0258adcf3))
+* pass the type check again after the CLI removal ([1471236](https://github.com/kravchenski/switchyard/commit/1471236c6627de39c99570a8fcf802bd3888cf81))
+* **providers:** list only the free GLM flash models from Z.AI and BigModel ([1ca6dd1](https://github.com/kravchenski/switchyard/commit/1ca6dd1d9c3e687ee4d1ff7ca13a0906be5d5620))
+
+
+### Refactoring
+
+* **bench:** keep the tool list helper private ([44aa052](https://github.com/kravchenski/switchyard/commit/44aa052a9b01c776fb87c8e5f49e7c335873b703))
+* **desktop:** drop the unused provider kind label ([66bd84d](https://github.com/kravchenski/switchyard/commit/66bd84d41daf1130300ad612d2bbacad4c7ee60c))
+* **desktop:** manage keys and agents through the gateway admin API instead of the accounts sidecar ([2d7e50a](https://github.com/kravchenski/switchyard/commit/2d7e50ad395dceee858c7000458b357c86916902))
+* **desktop:** remove the Accounts page and browser sign-in ([ae0a6b7](https://github.com/kravchenski/switchyard/commit/ae0a6b7703ff8f89dd3cb76faeeb75d24cc1473b))
+* **desktop:** remove the Arena web chat ([b636ae9](https://github.com/kravchenski/switchyard/commit/b636ae9d763305a0b52b928c175d165f99312eee))
+* **providers:** drop untested flagship branches and cover providers without a filter ([f828808](https://github.com/kravchenski/switchyard/commit/f8288087d1039d1707ff446e7d7539623128b34b))
+* **providers:** remove GitHub Models, retired on 2026-07-30 ([6471f7b](https://github.com/kravchenski/switchyard/commit/6471f7b0be4cb04172665d91adb6f0d2695279f7))
+* **providers:** remove the Arena web chat from the gateway ([c645e5f](https://github.com/kravchenski/switchyard/commit/c645e5f98ce4a6cf3bc1959f059cf91db0355d07))
+* **providers:** remove the Qwen, GLM and Kimi web chats ([6639bc1](https://github.com/kravchenski/switchyard/commit/6639bc1140940ab06cf3864fd4f303ae33fe50c1))
+* remove the headless browser and call DeepSeek directly with a pasted token ([69f747d](https://github.com/kravchenski/switchyard/commit/69f747dd1c0159c54e166f7bb1a76f59c1c2f0a5))
+* replace the accounts and agent setup CLI with a gateway admin API ([58ddde3](https://github.com/kravchenski/switchyard/commit/58ddde3263bc2d92892824e8e559ff323151b258))
+
+
+### Documentation
+
+* describe the browserless setup and the DeepSeek token sign-in ([bc9c1e9](https://github.com/kravchenski/switchyard/commit/bc9c1e90633c178f0dd2ca7c377fce1deef7f908))
+* **desktop:** describe the soft design system ([272b6cb](https://github.com/kravchenski/switchyard/commit/272b6cb1e84f74880bb90502cb99dc037d84b73f))
+* drop Arena from the provider lists ([865cba0](https://github.com/kravchenski/switchyard/commit/865cba0a29e0ad288262d5ed092d623af7281c41))
+* redo the README around the new desktop app with a startup video, an app tour, theme-aware screenshots and the science decks ([29e6b27](https://github.com/kravchenski/switchyard/commit/29e6b27e0d2159b2f12793fa7d8359402a17fb46))
+
+
+### CI
+
+* **desktop:** give AppRun execute permission for everyone so appimagetool packages the AppImage ([1eb5e73](https://github.com/kravchenski/switchyard/commit/1eb5e73b9222b7fc20aade25504063f3e3f00def))
+* **desktop:** stop checking the removed accounts sidecar ([a924c53](https://github.com/kravchenski/switchyard/commit/a924c53042a1c72091120467694288ddc8051ca6))
+
+
+### Chores
+
+* **aur:** update switchyard-bin to 2.22.1 ([1876cd4](https://github.com/kravchenski/switchyard/commit/1876cd43a4745945508fd3ae3a21cd1c7bf46bd4))
+
 ## [2.22.1](https://github.com/kravchenski/switchyard/compare/v2.22.0...v2.22.1) (2026-11-14)
 
 
