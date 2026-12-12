@@ -180,8 +180,16 @@ pub fn gateway_pid(base_url: &str) -> Result<u32, String> {
     health.pid.ok_or_else(|| "This gateway is too old to be stopped from the app; stop it in its terminal".to_string())
 }
 
-pub fn stop_external(base_url: &str) -> Result<u32, String> {
-    let pid = gateway_pid(base_url)?;
+pub fn stop_external(link: &Link) -> Result<u32, String> {
+    let proved = || link.key_path.as_deref().is_some_and(|path| verify_gateway(&link.base_url, path).is_ok());
+    let refused = || format!("Another program is answering on port {}; Switchyard did not stop it", link.port);
+    if !proved() {
+        return Err(refused());
+    }
+    let pid = gateway_pid(&link.base_url)?;
+    if !proved() {
+        return Err(refused());
+    }
     if pid == std::process::id() {
         return Err("Refusing to stop the app itself".into());
     }
@@ -676,6 +684,33 @@ mod tests {
     }
 
     #[test]
+    fn refuses_to_stop_a_listener_that_does_not_prove_the_instance_key() {
+        let (port, seen) = fake::gateway_with_pid([1u8; 32], Some(4242));
+        let path = fake::key_file("stop-impostor", &[2u8; 32]);
+        let link = Link::new(format!("http://127.0.0.1:{port}"), port, None, Some(path.clone()));
+        assert_eq!(stop_external(&link), Err(format!("Another program is answering on port {port}; Switchyard did not stop it")));
+        let unknown = Link::new(format!("http://127.0.0.1:{port}"), port, None, None);
+        assert_eq!(stop_external(&unknown), Err(format!("Another program is answering on port {port}; Switchyard did not stop it")));
+        assert!(seen.lock().unwrap().iter().all(|request| !request.starts_with("GET /health")));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stops_the_pid_reported_by_a_verified_gateway() {
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let key = [3u8; 32];
+        let (port, seen) = fake::gateway_with_pid(key, Some(child.id()));
+        let path = fake::key_file("stop-trusted", &key);
+        let link = Link::new(format!("http://127.0.0.1:{port}"), port, None, Some(path.clone()));
+        assert_eq!(stop_external(&link), Ok(child.id()));
+        assert!(!child.wait().unwrap().success());
+        let targets: Vec<String> = seen.lock().unwrap().iter().map(|request| request.split_whitespace().nth(1).unwrap_or("").split('?').next().unwrap_or("").to_string()).collect();
+        assert_eq!(targets, ["/v1/gateway/instance", "/health", "/v1/gateway/instance"]);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn says_the_gateway_is_down_instead_of_blaming_an_impostor() {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let link = Link::new(format!("http://127.0.0.1:{port}"), port, Some("gateway-secret".into()), None);
@@ -719,8 +754,11 @@ pub(crate) mod fake {
         String::from_utf8_lossy(&data).into_owned()
     }
 
-    fn answer(key: &[u8; 32], request: &str) -> String {
+    fn answer(key: &[u8; 32], pid: Option<u32>, request: &str) -> String {
         let target = request.split_whitespace().nth(1).unwrap_or("");
+        if let (Some(pid), "/health") = (pid, target) {
+            return format!(r#"{{"status":"ok","pid":{pid}}}"#);
+        }
         match target.strip_prefix("/v1/gateway/instance?challenge=") {
             Some(challenge) => format!(r#"{{"proof":"{}"}}"#, to_hex(&hmac_sha256(key, &from_hex(challenge).unwrap_or_default()))),
             None => r#"{"status":"ok","models":3}"#.to_string(),
@@ -728,6 +766,10 @@ pub(crate) mod fake {
     }
 
     pub fn gateway(key: [u8; 32]) -> (u16, Arc<Mutex<Vec<String>>>) {
+        gateway_with_pid(key, None)
+    }
+
+    pub fn gateway_with_pid(key: [u8; 32], pid: Option<u32>) -> (u16, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -736,7 +778,7 @@ pub(crate) mod fake {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { continue };
                 let request = read_request(&mut stream);
-                let body = answer(&key, &request);
+                let body = answer(&key, pid, &request);
                 log.lock().unwrap().push(request);
                 let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
                 let _ = stream.write_all(response.as_bytes());

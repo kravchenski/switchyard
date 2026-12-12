@@ -334,10 +334,10 @@ impl Shell {
             return;
         }
         if self.external() {
-            let base_url = self.gateway.config.base_url();
+            let link = self.accounts.link.clone();
             self.busy = true;
             cx.spawn(async move |this, cx| {
-                let result = cx.background_executor().spawn(async move { stop_external(&base_url) }).await;
+                let result = cx.background_executor().spawn(async move { stop_external(&link) }).await;
                 let _ = this.update(cx, |shell, cx| {
                     shell.busy = false;
                     shell.message = Some(match result {
