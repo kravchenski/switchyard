@@ -105,6 +105,11 @@ app.use('*', bodyLimit({
     onError: (c) => c.json({ error: { message: 'Request body too large', type: 'invalid_request_error' } }, 413),
 }));
 
+app.on(['POST', 'PUT', 'PATCH', 'DELETE'], '/v1/gateway/*', async (c, next) => {
+    if (!isFromWebPage(c.req.raw, trustedOrigins)) return next();
+    return c.json({ error: { message: 'Web pages cannot change gateway settings', type: 'permission_error' } }, 403);
+});
+
 const credentialStore = openCredentialStore();
 
 export const registry = new ProviderRegistry()
