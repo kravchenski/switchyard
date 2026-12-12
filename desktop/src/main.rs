@@ -9,6 +9,7 @@ mod pixel_logos;
 mod settings;
 mod splash;
 mod status;
+mod tray;
 mod ui;
 mod update;
 
@@ -27,6 +28,9 @@ use gateway::{check_health, open_in_browser, stop_external, Gateway, GatewayConf
 use overview::{activity, detail, display_name, needs_sign_in, token_location, Activity, ProviderOverview};
 use status::{check_models, duration_label, fetch_decision, fetch_status, now_ms, read_api_key, refresh_models, relative_time, summarize_requests, Decision, GatewayStatus, ProviderStatus, RequestLog};
 use ui::*;
+use tray::{SystemTray, TrayAction};
+
+gpui_kit::actions!(switchyard, [Quit]);
 
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
@@ -51,6 +55,52 @@ impl Toast {
 }
 const CONTENT_MAX: f32 = 1360.;
 const APP_ID: &str = "freeapi-desktop";
+
+struct DesktopApp {
+    shell: Option<Entity<Shell>>,
+    window: Option<WindowHandle<Root>>,
+    bounds: WindowBounds,
+    tray: Option<SystemTray>,
+    quitting: bool,
+}
+
+impl Global for DesktopApp {}
+
+fn quit_switchyard(cx: &mut App) {
+    cx.global_mut::<DesktopApp>().quitting = true;
+    cx.quit();
+}
+
+fn show_main_window(cx: &mut App) -> Result<()> {
+    if let Some(window) = cx.global::<DesktopApp>().window {
+        if window.update(cx, |_, window, _| window.activate_window()).is_ok() {
+            return Ok(());
+        }
+    }
+    let app = cx.global::<DesktopApp>();
+    let shell = app.shell.clone();
+    let options = WindowOptions {
+        titlebar: Some(TitlebarOptions { title: Some("Switchyard".into()), ..Default::default() }),
+        window_bounds: Some(app.bounds),
+        app_id: Some(APP_ID.into()),
+        ..Default::default()
+    };
+    let handle = cx.open_window(options, |window, cx| {
+        let view = shell.unwrap_or_else(|| cx.new(|cx| Shell::new(window, cx)));
+        cx.global_mut::<DesktopApp>().shell = Some(view.clone());
+        window.on_window_should_close(cx, |window, cx| {
+            cx.global_mut::<DesktopApp>().bounds = window.window_bounds();
+            if cx.global::<DesktopApp>().tray.is_none() {
+                window.minimize_window();
+                return false;
+            }
+            true
+        });
+        cx.new(|cx| Root::new(view, window, cx))
+    })?;
+    cx.global_mut::<DesktopApp>().window = Some(handle);
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Health {
@@ -1224,6 +1274,11 @@ impl Shell {
             .flex_col()
             .gap_4()
             .child(section("Theme", "Light, dark, or follow the system appearance.").child(theme_row))
+            .child(section("Background", if cx.global::<DesktopApp>().tray.is_some() {
+                "Closing the window keeps Switchyard and its API running. Open it again or quit from the tray menu."
+            } else {
+                "No system tray here, so closing the window minimizes it. Quit stops the app and the API it started."
+            }).child(button("quit-switchyard", "Quit Switchyard", None, Tone::Outline, true).on_click(cx.listener(|_, _, _, cx| quit_switchyard(cx)))))
             .child(section("Web chat order", "Auto tries the web chats from top to bottom, then the API models. Click a chat to pick the model it uses.").child(div().flex().flex_col().gap_2().children(order_rows).children(order.is_empty().then(|| muted("Loading…")))))
             .child(section("Coding agents", "Applied to requests from Claude Code, Codex, pi, OpenCode and other agents that send tools.").children(agent_rows))
             .child(section("Connect an agent", "Points the agent at this gateway with every model and the Chrome browser tools.").child(
@@ -1514,7 +1569,15 @@ impl Shell {
 }
 
 fn main() {
-    gpui_kit::application().with_assets(assets::AppAssets).run(|cx| {
+    let application = gpui_kit::application().with_quit_mode(QuitMode::Explicit).with_assets(assets::AppAssets);
+    application.on_reopen(|cx| {
+        if cx.has_global::<DesktopApp>() {
+            if let Err(error) = show_main_window(cx) {
+                eprintln!("Failed to reopen Switchyard: {error}");
+            }
+        }
+    });
+    application.run(|cx| {
         gpui_kit::init(cx);
         Theme::change(ThemeMode::Light, None, cx);
         if let Err(error) = cx.text_system().add_fonts(assets::fonts()) {
@@ -1522,19 +1585,58 @@ fn main() {
         }
         style_theme(Theme::global_mut(cx));
         let bounds = Bounds::centered(None, size(px(1180.), px(760.)), cx);
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
+        let tray = match SystemTray::new() {
+            Ok(tray) => Some(tray),
+            Err(error) => {
+                eprintln!("{error}; closing the window will minimize it instead");
+                None
+            }
+        };
+        cx.set_global(DesktopApp { shell: None, window: None, bounds: WindowBounds::Windowed(bounds), tray, quitting: false });
+        cx.on_action(|_: &Quit, cx| quit_switchyard(cx));
+        cx.bind_keys([KeyBinding::new(if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" }, Quit, None)]);
+        cx.set_menus(vec![Menu { name: "Switchyard".into(), items: vec![MenuItem::action("Quit Switchyard", Quit)], disabled: false }]);
+        cx.on_window_closed(|cx, id| {
+            let app = cx.global_mut::<DesktopApp>();
+            if app.window.is_some_and(|window| window.window_id() == id) {
+                app.window = None;
+            }
+        })
+        .detach();
+        cx.on_app_quit(|cx| {
+            cx.global_mut::<DesktopApp>().quitting = true;
+            if let Some(shell) = cx.global::<DesktopApp>().shell.clone() {
+                shell.update(cx, |shell, _| shell.gateway.stop());
+            }
+            std::future::ready(())
+        })
+        .detach();
         cx.spawn(async move |cx| {
-            let options = WindowOptions {
-                titlebar: Some(TitlebarOptions { title: Some("Switchyard".into()), ..Default::default() }),
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                app_id: Some(APP_ID.into()),
-                ..Default::default()
-            };
-            cx.open_window(options, |window, cx| {
-                let view = cx.new(|cx| Shell::new(window, cx));
-                cx.new(|cx| Root::new(view, window, cx))
-            })
-            .expect("failed to open window");
+            cx.update(show_main_window).expect("failed to open window");
+            loop {
+                let keep_running = cx.update(|cx| {
+                    if cx.try_global::<DesktopApp>().is_none_or(|app| app.quitting) {
+                        return false;
+                    }
+                    match cx.global::<DesktopApp>().tray.as_ref().and_then(SystemTray::next_action) {
+                        Some(TrayAction::Show) => {
+                            if let Err(error) = show_main_window(cx) {
+                                eprintln!("Failed to reopen Switchyard: {error}");
+                            }
+                        }
+                        Some(TrayAction::Quit) => {
+                            quit_switchyard(cx);
+                            return false;
+                        }
+                        None => {}
+                    }
+                    true
+                });
+                if !keep_running {
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_millis(150)).await;
+            }
         })
         .detach();
     });
