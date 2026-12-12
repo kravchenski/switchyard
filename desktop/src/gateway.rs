@@ -186,13 +186,43 @@ pub fn stop_external(base_url: &str) -> Result<u32, String> {
     terminate(pid).map(|()| pid)
 }
 
-pub fn open_in_browser(url: &str) -> Result<(), String> {
-    if !url.starts_with("https://") {
-        return Err("Only https links can be opened".into());
+fn url_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || b"-._~:/?#@!$()*+,;=%".contains(&byte)
+}
+
+fn percent_escapes_ok(url: &str) -> bool {
+    let bytes = url.as_bytes();
+    bytes
+        .iter()
+        .enumerate()
+        .filter(|(_, byte)| **byte == b'%')
+        .all(|(index, _)| bytes.get(index + 1..index + 3).is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit)))
+}
+
+pub fn safe_web_url(url: &str) -> Option<String> {
+    let (local_only, rest) = match url.strip_prefix("https://") {
+        Some(rest) => (false, rest),
+        None => (true, url.strip_prefix("http://")?),
+    };
+    if !url.bytes().all(url_byte) || !percent_escapes_ok(url) {
+        return None;
     }
-    let mut command = if cfg!(windows) {
-        let mut command = Command::new("cmd");
-        command.args(["/C", "start", "", url]);
+    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    let (host, port) = match authority.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (authority, None),
+    };
+    let host_ok = !host.is_empty() && host.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.');
+    let port_ok = port.is_none_or(|port| !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()));
+    let local = host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost");
+    (host_ok && port_ok && (local || !local_only)).then(|| url.to_string())
+}
+
+fn browser_command(url: &str) -> Command {
+    if cfg!(windows) {
+        let windows = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let mut command = Command::new(windows.join("System32").join("rundll32.exe"));
+        command.args(["url.dll,FileProtocolHandler", url]);
         command
     } else if cfg!(target_os = "macos") {
         let mut command = Command::new("open");
@@ -202,8 +232,12 @@ pub fn open_in_browser(url: &str) -> Result<(), String> {
         let mut command = Command::new("xdg-open");
         command.arg(url);
         command
-    };
-    command
+    }
+}
+
+pub fn open_in_browser(url: &str) -> Result<(), String> {
+    let url = safe_web_url(url).ok_or_else(|| "Only https links can be opened".to_string())?;
+    browser_command(&url)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -356,6 +390,70 @@ mod tests {
     fn opens_only_https_links() {
         assert_eq!(open_in_browser("http://example.com"), Err("Only https links can be opened".into()));
         assert_eq!(open_in_browser("javascript:alert(1)"), Err("Only https links can be opened".into()));
+        assert_eq!(open_in_browser("https://x&calc"), Err("Only https links can be opened".into()));
+    }
+
+    #[test]
+    fn accepts_plain_web_links() {
+        for url in [
+            "https://build.nvidia.com/settings/api-keys",
+            "https://github.com/kravchenski/switchyard/releases/tag/v1.2.3",
+            "https://example.com:8443/a?b=c#d",
+            "https://example.com/My%20Key",
+            "http://127.0.0.1:3260/v1",
+            "http://localhost/docs",
+        ] {
+            assert_eq!(safe_web_url(url).as_deref(), Some(url));
+        }
+    }
+
+    #[test]
+    fn refuses_links_that_a_shell_could_run() {
+        for url in [
+            "https://x&powershell -enc AAAA",
+            "https://x&calc",
+            "https://example.com/|calc",
+            "https://example.com/\"&calc&\"",
+            "https://example.com/'calc'",
+            "https://example.com/^&calc",
+            "https://example.com/<a>",
+            "https://example.com/%",
+            "https://example.com/%zz",
+            "https://example.com/%4",
+            "https://example.com/a b",
+            "https://example.com/a\tb",
+            "https://example.com/a\nb",
+            "https://example.com\\@evil",
+            "https://example.com/%USERPROFILE%",
+            "https://exämple.com",
+            "https://",
+            "https:///path",
+            "https://user@evil.com",
+            "https://example.com:",
+            "https://example.com:80x",
+            "http://example.com",
+            "http://localhost.evil.com",
+            "http://127.0.0.1@evil.com",
+            "HTTPS://example.com",
+            "file:///C:/Windows/System32/calc.exe",
+            "javascript:alert(1)",
+            "",
+        ] {
+            assert_eq!(safe_web_url(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn opens_links_without_a_command_shell() {
+        let command = browser_command("https://example.com/a");
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args.last().copied(), Some(std::ffi::OsStr::new("https://example.com/a")));
+        let program = Path::new(command.get_program()).file_name().unwrap().to_string_lossy().to_lowercase();
+        assert!(!program.starts_with("cmd"), "{program}");
+        if cfg!(windows) {
+            assert_eq!(program, "rundll32.exe");
+            assert_eq!(args, ["url.dll,FileProtocolHandler", "https://example.com/a"]);
+        }
     }
 
     #[test]
