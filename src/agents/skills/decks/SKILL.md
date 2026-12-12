@@ -23,7 +23,7 @@ You write one `deck.json`. `scripts/build.py` fetches the 3D models, checks the 
 3. Set `"style": "<id>"` in `deck.json` (default `atlas`). The style sets the colors, the fonts, the cover and the page chrome for the HTML and for `deck.pptx`.
 4. Write a 2-line brief in `"brief"`: why this style fits and what, if anything, you changed. Change only colors in `"theme"` (`paper`, `ink`, `muted`, `line`, `rule`, `accent`, `cover`, `onCover`), for example the user's brand color as `accent`.
 5. Every slide except the cover carries a picture, a chart, a big number or the 3D model.
-6. Never: gradients, glass, glow, emoji, kickers over every title, lines under titles, color bars, 01/02/03 markers, invented stat rows, several accent colors, centered body text, a title ending in a period.
+6. Never: gradients, glass, glow, emoji, kickers over every title, lines under titles, color bars, 01/02/03 markers outside the agenda, invented stat rows, several accent colors, centered body text, a title ending in a period.
 
 ## 3. Get a real 3D model for each topic
 
@@ -71,13 +71,21 @@ Pick the largest picture that shows exactly what the slide says, then `build.py 
                "parts": {"left.?ventricle": {"label": "Left ventricle", "info": "Thickest wall; pumps into the aorta [guyton2020]", "color": "#C9434F"}}},
      "tour": [{"title": "Blood returns to the right atrium", "text": "… [guyton2020]", "parts": ["right.?atrium"], "explode": 0.3}]},
     {"type": "claim", "title": "…", "points": ["…"]},
-    {"type": "chart", "title": "…", "chart": {"categories": ["a", "b"], "series": [{"name": "x", "values": [1, 2]}], "unit": "ml", "highlight": 1}},
+    {"type": "claim", "title": "…", "points": ["…"], "chart": {"categories": ["a", "b"], "series": [{"name": "x", "values": [1, 2]}], "unit": "ml", "highlight": 1}},
+    {"type": "agenda", "title": "What we cover", "items": [{"title": "Context", "text": "Where we start"}, {"title": "Mechanism", "text": "How it works"}]},
+    {"type": "dashboard", "title": "Revenue beat the plan every quarter [fy2025]", "kpis": [{"label": "Revenue [fy2025]", "value": "$12.4M", "delta": "+18% on 2024"}],
+     "chart": {"categories": ["Q1", "Q2"], "series": [{"name": "Actual", "values": [2.4, 2.9]}, {"name": "Plan", "values": [2.2, 2.5]}], "unit": "M"}},
+    {"type": "claim", "title": "…", "points": ["…"], "image": {"src": "images/x.png", "caption": "…", "credit": "…"}, "stat": {"label": "Market size [src]", "value": "$4.2B"}},
     {"type": "sources"}
   ]
 }
 ```
 
-- Slide types: `title`, `claim` (points), `number`, `chart`, `topic` (a slide with a `model`), `sources`.
+- Slide types: `title`, `claim` (points with a picture or a chart), `number`, `agenda`, `dashboard`, `topic` (a slide with a `model`), `sources`.
+- `agenda` lists 2-6 sections, numbered, in two columns; use it once, after the title, for decks of 8 slides or more.
+- `dashboard` puts 1-4 key numbers (`kpis`: `label`, `value`, optional `delta`) next to a chart. Each number needs a source in its label or delta.
+- A chart with two or more `series` draws grouped bars with a legend; the first series takes the accent, so put the main one first (actual before plan, this year before last).
+- `stat` lays one key number (`label`, `value`, optional `delta`, with a source) as a card over the corner of a slide's picture.
 - Titles are the takeaway as a sentence, under 90 characters. At most 5 points, at most 22 words each.
 - `parts` keys are case-insensitive regular expressions on the part names that `fetch` printed. `recolor: true` gives untextured models a calm palette. `view` is `[azimuth°, elevation°, distance]`. `latin` is the scientific name under the plate title. Parts you list in `parts` get a leader line and a legend entry, so list the 4-8 structures the slide is about. `ghost` is a list of regular expressions for parts drawn as glass so the inside shows; the anatomy palette ghosts cavities and walls by default. `rotate` is `[x°, y°, z°]` for models that load sideways. For PDB files the parts are the chemical elements.
 - A `tour` walks through the mechanism: each step names the parts to highlight and can set `explode` from 0 to 1. Write 3-7 steps.
