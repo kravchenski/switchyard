@@ -1197,11 +1197,10 @@ async function handleMessages(c: Context) {
         return c.json(anthropicError(400, 'messages must be a non-empty array'), 400);
     }
     const headers = new Headers({ 'content-type': 'application/json' });
-    const authorization = c.req.header('authorization');
-    if (authorization) headers.set('authorization', authorization);
+    const token = bearerToken(c.req.header('authorization')) ?? c.req.header('x-api-key');
+    if (token) headers.set('authorization', `Bearer ${token}`);
     const requestId = requestIds.get(c.req.raw);
     if (requestId) headers.set('x-request-id', requestId);
-    else if (c.req.header('x-api-key')) headers.set('authorization', `Bearer ${c.req.header('x-api-key')}`);
     const streaming = Boolean(body.stream);
     const includeThinking = body.thinking?.type === 'enabled';
     const requestedModel = typeof body.model === 'string' ? body.model : 'auto';
