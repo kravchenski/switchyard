@@ -691,7 +691,6 @@ app.get(BROWSER_BRIDGE_PATH, async (c, next) => {
     return {
         onOpen(_event, ws) {
             socket = { send: data => ws.send(data), close: (code, reason) => ws.close(code, reason) };
-            browserHub.open(socket);
         },
         onMessage(event) {
             if (socket && typeof event.data === 'string') browserHub.message(socket, event.data);

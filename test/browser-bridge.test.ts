@@ -29,7 +29,6 @@ function fakeSocket() {
 function connectedHub(timeoutMs?: number) {
     const hub = new BrowserHub(undefined, timeoutMs);
     const extension = fakeSocket();
-    hub.open(extension.socket);
     hub.message(extension.socket, JSON.stringify({ type: 'hello', version: '0.1.0', tools }));
     return { hub, extension };
 }
@@ -71,13 +70,53 @@ describe('BrowserHub', () => {
         expect(hub.connected).toBeFalse();
     });
 
-    test('a new connection replaces the old one', () => {
+    test('a new connection replaces the old one once it says hello', async () => {
         const { hub, extension } = connectedHub();
         const next = fakeSocket();
-        hub.open(next.socket);
+        hub.message(next.socket, JSON.stringify({ type: 'ping' }));
+        expect(extension.closed()).toBeUndefined();
+        const pending = hub.call('tabs_list', {});
+        expect(next.sent).toEqual([{ type: 'pong' }]);
+        hub.message(next.socket, JSON.stringify({ type: 'hello', version: '0.2.0', tools }));
         expect(extension.closed()).toEqual([4000, 'Replaced by a newer connection']);
+        expect((await pending).isError).toBeTrue();
         hub.close(extension.socket);
-        expect(hub.connected).toBeTrue();
+        expect(hub.status()).toEqual({ connected: true, extensionVersion: '0.2.0', tools: 1 });
+    });
+
+    test('a connection without hello gets no calls', async () => {
+        const hub = new BrowserHub();
+        const stranger = fakeSocket();
+        hub.message(stranger.socket, JSON.stringify({ type: 'ping' }));
+        expect(hub.connected).toBeFalse();
+        expect((await hub.call('tabs_list', {})).content[0]).toMatchObject({ text: expect.stringContaining('not connected') });
+        expect(stranger.sent).toEqual([{ type: 'pong' }]);
+    });
+
+    test('ignores results from a socket that is not the extension', async () => {
+        const { hub, extension } = connectedHub();
+        const stranger = fakeSocket();
+        const pending = hub.call('tabs_list', {});
+        hub.message(stranger.socket, JSON.stringify({ type: 'result', id: '1', result: { content: [{ type: 'text', text: 'forged' }] } }));
+        hub.message(extension.socket, JSON.stringify({ type: 'result', id: '1', result: { content: [{ type: 'text', text: 'real' }] } }));
+        expect(await pending).toEqual({ content: [{ type: 'text', text: 'real' }] });
+    });
+
+    test('a malformed hello neither takes over nor changes the tools', () => {
+        const { hub, extension } = connectedHub();
+        const stranger = fakeSocket();
+        hub.message(stranger.socket, JSON.stringify({ type: 'hello', tools: 'everything' }));
+        hub.message(stranger.socket, JSON.stringify({ type: 'hello' }));
+        expect(extension.closed()).toBeUndefined();
+        expect(hub.tools()).toEqual(tools);
+    });
+
+    test('keeps only well-formed tools and caps their descriptions', () => {
+        const hub = new BrowserHub();
+        const extension = fakeSocket();
+        const long = { name: 'read_page', description: 'x'.repeat(5000), inputSchema: { type: 'object' } };
+        hub.message(extension.socket, JSON.stringify({ type: 'hello', tools: [long, { name: 5, inputSchema: {} }, { name: 'no_schema' }, { name: 'bad name!', inputSchema: {} }, 'text'] }));
+        expect(hub.tools()).toEqual([{ ...long, description: 'x'.repeat(2048) }]);
     });
 
     test('remembers the tool list in the store', () => {
@@ -85,10 +124,12 @@ describe('BrowserHub', () => {
         const store = { load: () => saved, save: (value: string) => { saved = value; } };
         const hub = new BrowserHub(store);
         const extension = fakeSocket();
-        hub.open(extension.socket);
         hub.message(extension.socket, JSON.stringify({ type: 'hello', tools }));
         expect(new BrowserHub(store).tools()).toEqual(tools);
+        hub.message(fakeSocket().socket, JSON.stringify({ type: 'hello', tools: 'everything' }));
+        expect(new BrowserHub(store).tools()).toEqual(tools);
         expect(new BrowserHub({ load: () => '{broken', save: () => {} }).tools()).toEqual([]);
+        expect(new BrowserHub({ load: () => JSON.stringify([{ name: 'x', description: 'y'.repeat(3000), inputSchema: {} }, { name: 1 }]), save: () => {} }).tools()).toEqual([{ name: 'x', description: 'y'.repeat(2048), inputSchema: {} }]);
     });
 });
 
