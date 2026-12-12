@@ -5,6 +5,8 @@ export interface ChatRequest {
   messages: ChatMessage[];
   conversationId?: string;
   tools?: ChatMessage[];
+  maxTokens?: number;
+  temperature?: number;
 }
 
 export type ChatChunk =

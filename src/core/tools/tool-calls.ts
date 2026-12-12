@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { AGENT_BEHAVIOR } from '../agents/behavior.ts';
+import { recoverPythonicToolCalls } from './pythonic.ts';
 
 export interface ParsedToolCall {
     id: string;
@@ -93,47 +95,32 @@ SKILL RULES ARE HARD REQUIREMENTS:
     return `
 
 OPENAI-COMPATIBLE TOOL CALLING ADAPTER ACTIVE.
-You are behind a proxy that converts your JSON into real OpenAI tool_calls. Native prose like "I will use X" is NOT a tool call.
+The proxy converts JSON into real tool_calls.
 
 Available tool names exactly:
 ${toolNames}
 
 ${skillRules}
 GENERAL TOOL RULES:
-- For greetings, thanks, casual conversation, explanations, and questions answer directly. Never call bash/terminal merely to print or echo a reply.
-- For purely informational questions answer from search results or knowledge in a few sentences. Once a search or tool result answers the question, stop; do not run extra commands to verify it.
-- Never run installation, download, or setup commands (install, pull, curl | sh, apt, pip, npm install, brew, and similar) unless the user explicitly asked to install something.
-- Keep prose replies concise: answer the question first in a few sentences; add sections, lists, or detail only when the user asks for depth.
-- For codebase tasks such as implement, fix, refactor, review, test, or inspect, you MUST call read/ls/find/grep/bash or another suitable workspace tool before making claims or giving a final answer.
+${AGENT_BEHAVIOR}
+- For greetings and casual conversation answer directly; never call a shell to echo a reply.
+- For purely informational questions answer from search results or knowledge; stop when answered.
+- Never run installation, download, or setup commands unless the user asked for them.
+- Keep prose replies concise.
+- For codebase tasks such as implement, fix, refactor, review or test, inspect the workspace before making claims.
 - Never claim that a file exists, was deleted, changed, tested, or listed unless that fact came from a tool result in the current conversation.
-- Do not print a shell command as a suggestion when you can call the corresponding tool yourself.
-- Never simulate tools with XML, markdown, or prose such as <bash>...</bash>, <read>...</read>, [调用 read] [{"path":"..."}], Tool call: read (path), Tool call: write (path) followed by Content:, or fenced shell blocks. Emit a real JSON tool call instead.
-- When the user asks you to implement, fix, or refactor, continue through inspection, edits, and verification. Do not stop to ask which approach they prefer unless required information cannot be discovered.
-- When an action, lookup, file read/write, command, web search, calculation, or verification is needed, CALL A TOOL instead of describing the action.
-- If the user asks you to do something, and a suitable tool exists, respond with a tool call first.
-- Never invent tool results. After tool results appear in the conversation, use them to continue.
-- Use exact tool names from the list above. Do not invent or rewrite namespace separators.
-- Bare MCP server labels such as mcp__playwright, mcp__context7, mcp__exa, mcp__memory, mcp__fal_ai, and mcp__sequential_thinking are NOT callable tool names.
-- For Playwright, call a concrete browser tool from the available tool names list. Never call bare mcp__playwright.
-- Never output an empty tool_calls array. If no tool is needed, answer the user normally in plain text.
-- For source-code changes, prefer patch/apply_patch. For a complete file replacement, use write/write_file with the final content.
-- For small exact replacements, edit is allowed. Keep oldText/newText source syntax valid and preserve all quotes, backticks, asterisks, and escapes.
-- Keep every JSON property name and path as one uninterrupted string. Never insert whitespace or line breaks inside names such as "content", "path", or "oldText".
-- JSON string values must escape embedded newlines as \n. The outer tool-call JSON itself must remain valid and minified.
-- When write content contains JSON or source code with double quotes, escape every inner double quote as \" so the outer tool-call JSON stays valid.
-- Preserve source code exactly inside tool arguments. In particular, CSS comments must use /* comment */ with both asterisk characters.
-- Preserve JavaScript and TypeScript delimiters exactly. Template literals containing \${...} require surrounding backticks, and selector strings passed to querySelector/querySelectorAll require quotes or backticks.
+- Never simulate tools with XML, fences, [bash(command='...')], Tool call: read (path), or invented transcripts. Use the JSON format below.
+- Use exact supplied names and namespace separators. Never call bare mcp__playwright; choose a concrete tool.
+- Prefer patch/apply_patch for changes, write/write_file for complete files. Preserve source syntax, quotes, backticks, and escapes exactly.
+- Emit valid JSON: uninterrupted property names and paths, escaped quotes and newlines inside strings. Never emit empty tool_calls.
 
 TOOL CALL OUTPUT FORMAT — ONLY when actually calling one or more tools, respond with minified JSON, no markdown, no prose:
 {"tool_calls":[{"name":"tool_name","arguments":{}}]}
 
-Multiple calls are allowed:
-{"tool_calls":[{"name":"skill_view","arguments":{"name":"hermes-agent"}},{"name":"terminal","arguments":{"command":"pwd"}}]}
-
-Supported fallback shapes also work, but the format above is preferred.
+For independent actions include multiple calls in the same array.
 
 Compact tool schemas:
-${JSON.stringify(schemas.map(({priority, ...schema}) => schema), null, 2)}
+${JSON.stringify(schemas.map(({priority, ...schema}) => schema))}
 
 If no tool is needed and no skill rule applies, do not output JSON and answer normally in plain text.`;
 }
@@ -580,12 +567,16 @@ export function conversationalShellText(name: string, rawArgs: any) {
     return match ? match[1] : null;
 }
 
-function recoveredToolCalls(calls: Array<{ name: string; arguments: unknown } | null> | null, allowedNames: Set<string> | null): ParsedToolCall[] | null {
-    if (!calls || calls.some(call => !call || (allowedNames && !allowedNames.has(call.name)))) return null;
+function recoveredToolCalls(calls: Array<{ name: string; arguments: unknown } | null> | null, allowedTools: Map<string, any> | null): ParsedToolCall[] | null {
+    if (!calls || calls.some(call => !call || (allowedTools && !allowedTools.has(call.name)) || conversationalShellText(call.name, call.arguments))) return null;
     return (calls as Array<{ name: string; arguments: unknown }>).map((call, index) => ({
         id: `call_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`,
         type: 'function',
-        function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+        function: {
+            name: allowedTools?.get(call.name)?.name || call.name,
+            ...(allowedTools?.get(call.name)?.namespace ? { namespace: allowedTools.get(call.name).namespace } : {}),
+            arguments: JSON.stringify(call.arguments)
+        },
         index
     }));
 }
@@ -601,8 +592,8 @@ export function parseToolCallJson(content: unknown, tools: any = null): ParsedTo
         }).filter(([name]) => Boolean(name)))
         : null;
     const allowedNames = allowedTools ? new Set(allowedTools.keys()) : null;
-    for (const recovered of [recoverTranscriptStyleToolCalls(content), recoverTaggedToolCalls(content)]) {
-        const calls = recovered ? recoveredToolCalls(recovered, allowedNames) : null;
+    for (const recovered of [recoverPythonicToolCalls(content), recoverTranscriptStyleToolCalls(content), recoverTaggedToolCalls(content)]) {
+        const calls = recovered ? recoveredToolCalls(recovered, allowedTools) : null;
         if (calls) return calls;
     }
     let text = content.trim();
@@ -674,30 +665,30 @@ export function parseToolCallJson(content: unknown, tools: any = null): ParsedTo
     }
     const looseEdit = recoverLooseEditCall(content);
     if (looseEdit) {
-        const calls = recoveredToolCalls(looseEdit, allowedNames);
+        const calls = recoveredToolCalls(looseEdit, allowedTools);
         if (calls) return calls;
     }
     const salvaged = salvageCutOffToolCalls(content);
     if (salvaged) {
-        const calls = recoveredToolCalls(salvaged, allowedNames);
+        const calls = recoveredToolCalls(salvaged, allowedTools);
         if (calls) return calls;
     }
     const recoveredDsml = recoverDsmlToolCalls(content);
-    if (recoveredDsml) return recoveredToolCalls(recoveredDsml, allowedNames);
+    if (recoveredDsml) return recoveredToolCalls(recoveredDsml, allowedTools);
     const recovered = recoverSimpleToolCalls(text);
-    if (recovered) return recoveredToolCalls(recovered, allowedNames);
+    if (recovered) return recoveredToolCalls(recovered, allowedTools);
     const recoveredBash = recoverBrokenBashToolCall(text);
     if (recoveredBash && !conversationalShellText(recoveredBash.name, recoveredBash.arguments)) {
-        return recoveredToolCalls([recoveredBash], allowedNames);
+        return recoveredToolCalls([recoveredBash], allowedTools);
     }
     const recoveredXml = recoverXmlStyleToolCall(content);
-    if (recoveredXml) return recoveredToolCalls([recoveredXml], allowedNames);
+    if (recoveredXml) return recoveredToolCalls([recoveredXml], allowedTools);
     const recoveredChinese = recoverChineseStyleToolCall(content);
-    if (recoveredChinese) return recoveredToolCalls([recoveredChinese], allowedNames);
+    if (recoveredChinese) return recoveredToolCalls([recoveredChinese], allowedTools);
     const recoveredProse = recoverProseStyleToolCalls(content);
-    if (recoveredProse) return recoveredToolCalls(recoveredProse, allowedNames);
+    if (recoveredProse) return recoveredToolCalls(recoveredProse, allowedTools);
     const recoveredFencedShell = recoverFencedShellToolCalls(content);
-    if (recoveredFencedShell) return recoveredToolCalls(recoveredFencedShell, allowedNames);
+    if (recoveredFencedShell) return recoveredToolCalls(recoveredFencedShell, allowedTools);
     return null;
 }
 
@@ -753,7 +744,7 @@ export function isToolCallFragment(text: string, tools: any = null) {
     return FRAGMENT_START.test(text) || FRAGMENT_END.test(text);
 }
 
-const TOOL_CALL_MARKUP = new RegExp(`</?tool_call>|"arguments"\\s*:|"tool_calls|</?${DSML}`);
+const TOOL_CALL_MARKUP = new RegExp(`</?tool_call>|<\\|tool_call_(?:start|end)\\|>|\\[[\\w.-]+(?:\\(|\\s+\\w+=)|"arguments"\\s*:|"tool_calls|</?${DSML}`);
 const TOOL_DENIAL = /\b(?:do not|don't|doesn't|does not) have (?:access to )?(?:a |an |the |any )?(?:[`"']?[\w.:-]+[`"']? )?tools?\b|\bno tools? (?:is |are )?available\b|\btool (?:named |called )?[`"']?[\w.:-]+[`"']? (?:is not available|isn't available|is unavailable)\b/i;
 
 export function isUnparsedToolCall(text: string, tools: any = null) {
