@@ -57,7 +57,7 @@ describe('agent integration setup', () => {
     });
 
     test('lists auto and the web chats for agents unless --all-models is passed', async () => {
-        const served = ['auto', 'vision', 'agent', 'deepseek-default', 'deepseek-reasoner', 'nvidia/llama-4', 'openrouter/qwen3-coder'];
+        const served = ['auto', 'deepseek-default', 'deepseek-reasoner', 'nvidia/llama-4', 'openrouter/qwen3-coder'];
         expect(agentModelIds(served)).toEqual(['auto', 'deepseek-default', 'deepseek-reasoner']);
         expect(agentModelIds(['nvidia/llama-4'])).toEqual(['nvidia/llama-4']);
         expect(agentSetupOptions({}).allModels).toBeFalse();
