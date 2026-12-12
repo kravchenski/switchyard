@@ -1,0 +1,91 @@
+{
+ "title": "How the James Webb Space Telescope sees the first galaxies",
+ "subtitle": "A bigger mirror, a colder telescope and a home 1.5 million km away",
+ "author": "Switchyard decks",
+ "date": "2026",
+ "style": "night",
+ "pptx": false,
+ "brief": "Night fits a space and technology topic: dark slate, one blue accent.",
+ "sources": {
+  "webb": "NASA Goddard Space Flight Center. Webb Key Facts. https://webb.nasa.gov/content/about/faqs/facts.html",
+  "hubble": "NASA. Hubble Space Telescope: the observatory. https://science.nasa.gov/mission/hubble/",
+  "spitzer": "NASA JPL. Spitzer Space Telescope. https://www.jpl.nasa.gov/missions/spitzer-space-telescope"
+ },
+ "slides": [
+  {
+   "type": "title"
+  },
+  {
+   "type": "agenda",
+   "title": "What makes Webb different",
+   "items": [
+    {
+     "title": "The mirror",
+     "text": "Eighteen segments that unfold in space"
+    },
+    {
+     "title": "The cold",
+     "text": "A sunshield that keeps the optics below 50 K"
+    },
+    {
+     "title": "The orbit",
+     "text": "Parked at L2, far from Earth's heat"
+    },
+    {
+     "title": "The light",
+     "text": "Infrared that reaches us from the first galaxies"
+    }
+   ]
+  },
+  {
+   "type": "dashboard",
+   "title": "Webb collects far more light than the telescopes before it [webb] [spitzer]",
+   "kpis": [
+    {
+     "label": "Primary mirror [webb]",
+     "value": "6.5 m",
+     "delta": "18 gold-coated segments"
+    },
+    {
+     "label": "Distance from Earth [webb]",
+     "value": "1.5M km",
+     "delta": "Sun-Earth L2 point"
+    },
+    {
+     "label": "Operating temperature [webb]",
+     "value": "<50 K",
+     "delta": "Below -223 °C"
+    }
+   ],
+   "chart": {
+    "categories": [
+     "Spitzer",
+     "Hubble",
+     "Webb"
+    ],
+    "series": [
+     {
+      "name": "Mirror diameter",
+      "values": [
+       0.85,
+       2.4,
+       6.5
+      ]
+     }
+    ],
+    "unit": "m",
+    "highlight": 2
+   }
+  },
+  {
+   "type": "number",
+   "title": "Webb's mirror is 2.7 times as wide as Hubble's [webb] [hubble]",
+   "value": "6.5",
+   "unit": "m",
+   "label": "Diameter of the primary mirror; Hubble's is 2.4 m [webb] [hubble]"
+  },
+  {
+   "type": "sources"
+  }
+ ]
+}
