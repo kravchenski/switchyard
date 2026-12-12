@@ -24,7 +24,7 @@ export interface ToolListStore {
 }
 
 type ExtensionMessage =
-    | { type: 'hello'; version?: string; tools: BrowserToolDefinition[] }
+    | { type: 'hello'; version?: unknown; tools?: unknown }
     | { type: 'result'; id: string; result: BrowserToolResult }
     | { type: 'ping' };
 
@@ -34,6 +34,27 @@ interface PendingCall {
 }
 
 const DEFAULT_CALL_TIMEOUT_MS = 120_000;
+const MAX_TOOLS = 100;
+const MAX_DESCRIPTION_LENGTH = 2048;
+const MAX_SCHEMA_LENGTH = 16_384;
+const MAX_VERSION_LENGTH = 64;
+const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseTool(value: unknown): BrowserToolDefinition[] {
+    if (!isRecord(value)) return [];
+    const { name, description, inputSchema } = value;
+    if (typeof name !== 'string' || !TOOL_NAME.test(name)) return [];
+    if (!isRecord(inputSchema) || JSON.stringify(inputSchema).length > MAX_SCHEMA_LENGTH) return [];
+    return [{ name, description: typeof description === 'string' ? description.slice(0, MAX_DESCRIPTION_LENGTH) : '', inputSchema }];
+}
+
+function parseTools(value: unknown): BrowserToolDefinition[] | undefined {
+    return Array.isArray(value) ? value.slice(0, MAX_TOOLS).flatMap(parseTool) : undefined;
+}
 
 function errorResult(text: string): BrowserToolResult {
     return { content: [{ type: 'text', text }], isError: true };
@@ -62,7 +83,7 @@ export class BrowserHub {
         if (!this.toolList) {
             try {
                 const saved = this.store?.load();
-                this.toolList = saved ? JSON.parse(saved) as BrowserToolDefinition[] : [];
+                this.toolList = (saved ? parseTools(JSON.parse(saved)) : undefined) ?? [];
             } catch {
                 this.toolList = [];
             }
@@ -70,13 +91,11 @@ export class BrowserHub {
         return this.toolList;
     }
 
-    open(socket: BridgeSocket) {
-        if (this.socket && this.socket !== socket) this.socket.close(4000, 'Replaced by a newer connection');
-        this.socket = socket;
+    close(socket: BridgeSocket) {
+        if (this.socket === socket) this.detach();
     }
 
-    close(socket: BridgeSocket) {
-        if (this.socket !== socket) return;
+    private detach() {
         this.socket = undefined;
         this.extensionVersion = undefined;
         for (const [id, call] of this.pending) {
@@ -86,6 +105,25 @@ export class BrowserHub {
         }
     }
 
+    private accept(socket: BridgeSocket) {
+        const previous = this.socket;
+        if (previous === socket) return;
+        if (previous) {
+            this.detach();
+            previous.close(4000, 'Replaced by a newer connection');
+        }
+        this.socket = socket;
+    }
+
+    private hello(socket: BridgeSocket, version: unknown, offered: unknown) {
+        const tools = parseTools(offered);
+        if (!tools) return;
+        this.accept(socket);
+        this.extensionVersion = typeof version === 'string' ? version.slice(0, MAX_VERSION_LENGTH) : undefined;
+        this.toolList = tools;
+        this.store?.save(JSON.stringify(tools));
+    }
+
     message(socket: BridgeSocket, raw: string) {
         let message: ExtensionMessage;
         try {
@@ -93,14 +131,12 @@ export class BrowserHub {
         } catch {
             return;
         }
+        if (!isRecord(message)) return;
         if (message.type === 'ping') {
             socket.send(JSON.stringify({ type: 'pong' }));
-        } else if (message.type === 'hello' && Array.isArray(message.tools)) {
-            if (this.socket !== socket) this.open(socket);
-            this.extensionVersion = message.version;
-            this.toolList = message.tools;
-            this.store?.save(JSON.stringify(message.tools));
-        } else if (message.type === 'result') {
+        } else if (message.type === 'hello') {
+            this.hello(socket, message.version, message.tools);
+        } else if (message.type === 'result' && socket === this.socket) {
             const call = this.pending.get(message.id);
             if (!call) return;
             clearTimeout(call.timer);

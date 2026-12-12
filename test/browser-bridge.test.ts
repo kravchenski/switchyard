@@ -6,10 +6,13 @@ import { websocket } from 'hono/bun';
 
 import { BrowserHub, type BridgeSocket, type BrowserToolDefinition } from '../src/browser-bridge/hub.ts';
 import { handleMcpPost } from '../src/browser-bridge/mcp.ts';
+import { SWITCHYARD_EXTENSION_ORIGIN } from '../src/config.ts';
 
 const tools: BrowserToolDefinition[] = [
     { name: 'tabs_list', description: 'List tabs', inputSchema: { type: 'object', properties: {} } },
 ];
+
+const BunWebSocket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => WebSocket;
 
 function fakeSocket() {
     const sent: any[] = [];
@@ -26,7 +29,6 @@ function fakeSocket() {
 function connectedHub(timeoutMs?: number) {
     const hub = new BrowserHub(undefined, timeoutMs);
     const extension = fakeSocket();
-    hub.open(extension.socket);
     hub.message(extension.socket, JSON.stringify({ type: 'hello', version: '0.1.0', tools }));
     return { hub, extension };
 }
@@ -68,13 +70,53 @@ describe('BrowserHub', () => {
         expect(hub.connected).toBeFalse();
     });
 
-    test('a new connection replaces the old one', () => {
+    test('a new connection replaces the old one once it says hello', async () => {
         const { hub, extension } = connectedHub();
         const next = fakeSocket();
-        hub.open(next.socket);
+        hub.message(next.socket, JSON.stringify({ type: 'ping' }));
+        expect(extension.closed()).toBeUndefined();
+        const pending = hub.call('tabs_list', {});
+        expect(next.sent).toEqual([{ type: 'pong' }]);
+        hub.message(next.socket, JSON.stringify({ type: 'hello', version: '0.2.0', tools }));
         expect(extension.closed()).toEqual([4000, 'Replaced by a newer connection']);
+        expect((await pending).isError).toBeTrue();
         hub.close(extension.socket);
-        expect(hub.connected).toBeTrue();
+        expect(hub.status()).toEqual({ connected: true, extensionVersion: '0.2.0', tools: 1 });
+    });
+
+    test('a connection without hello gets no calls', async () => {
+        const hub = new BrowserHub();
+        const stranger = fakeSocket();
+        hub.message(stranger.socket, JSON.stringify({ type: 'ping' }));
+        expect(hub.connected).toBeFalse();
+        expect((await hub.call('tabs_list', {})).content[0]).toMatchObject({ text: expect.stringContaining('not connected') });
+        expect(stranger.sent).toEqual([{ type: 'pong' }]);
+    });
+
+    test('ignores results from a socket that is not the extension', async () => {
+        const { hub, extension } = connectedHub();
+        const stranger = fakeSocket();
+        const pending = hub.call('tabs_list', {});
+        hub.message(stranger.socket, JSON.stringify({ type: 'result', id: '1', result: { content: [{ type: 'text', text: 'forged' }] } }));
+        hub.message(extension.socket, JSON.stringify({ type: 'result', id: '1', result: { content: [{ type: 'text', text: 'real' }] } }));
+        expect(await pending).toEqual({ content: [{ type: 'text', text: 'real' }] });
+    });
+
+    test('a malformed hello neither takes over nor changes the tools', () => {
+        const { hub, extension } = connectedHub();
+        const stranger = fakeSocket();
+        hub.message(stranger.socket, JSON.stringify({ type: 'hello', tools: 'everything' }));
+        hub.message(stranger.socket, JSON.stringify({ type: 'hello' }));
+        expect(extension.closed()).toBeUndefined();
+        expect(hub.tools()).toEqual(tools);
+    });
+
+    test('keeps only well-formed tools and caps their descriptions', () => {
+        const hub = new BrowserHub();
+        const extension = fakeSocket();
+        const long = { name: 'read_page', description: 'x'.repeat(5000), inputSchema: { type: 'object' } };
+        hub.message(extension.socket, JSON.stringify({ type: 'hello', tools: [long, { name: 5, inputSchema: {} }, { name: 'no_schema' }, { name: 'bad name!', inputSchema: {} }, 'text'] }));
+        expect(hub.tools()).toEqual([{ ...long, description: 'x'.repeat(2048) }]);
     });
 
     test('remembers the tool list in the store', () => {
@@ -82,10 +124,12 @@ describe('BrowserHub', () => {
         const store = { load: () => saved, save: (value: string) => { saved = value; } };
         const hub = new BrowserHub(store);
         const extension = fakeSocket();
-        hub.open(extension.socket);
         hub.message(extension.socket, JSON.stringify({ type: 'hello', tools }));
         expect(new BrowserHub(store).tools()).toEqual(tools);
+        hub.message(fakeSocket().socket, JSON.stringify({ type: 'hello', tools: 'everything' }));
+        expect(new BrowserHub(store).tools()).toEqual(tools);
         expect(new BrowserHub({ load: () => '{broken', save: () => {} }).tools()).toEqual([]);
+        expect(new BrowserHub({ load: () => JSON.stringify([{ name: 'x', description: 'y'.repeat(3000), inputSchema: {} }, { name: 1 }]), save: () => {} }).tools()).toEqual([{ name: 'x', description: 'y'.repeat(2048), inputSchema: {} }]);
     });
 });
 
@@ -151,8 +195,19 @@ describe('bridge over the unified server', () => {
         expect(response.status).toBe(401);
     });
 
+    const upgrade = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${server.port}/browser/ws?key=${encodeURIComponent(key)}`, {
+        headers: { upgrade: 'websocket', connection: 'Upgrade', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', 'sec-websocket-version': '13', ...headers },
+    });
+
+    test('refuses a WebSocket from a web page or without an origin', async () => {
+        expect((await upgrade({})).status).toBe(403);
+        expect((await upgrade({ origin: 'http://localhost:5173' })).status).toBe(403);
+        expect((await upgrade({ origin: 'http://127.0.0.1:3260' })).status).toBe(403);
+        expect((await upgrade({ origin: 'chrome-extension://someoneelse' })).status).toBe(403);
+    });
+
     test('routes an MCP tool call to a connected extension and back', async () => {
-        const socket = new WebSocket(`ws://127.0.0.1:${server.port}/browser/ws?key=${encodeURIComponent(key)}`);
+        const socket = new BunWebSocket(`ws://127.0.0.1:${server.port}/browser/ws?key=${encodeURIComponent(key)}`, { headers: { origin: SWITCHYARD_EXTENSION_ORIGIN } });
         await new Promise((resolve, reject) => {
             socket.onopen = resolve;
             socket.onerror = reject;
@@ -178,6 +233,24 @@ describe('bridge over the unified server', () => {
         await Bun.sleep(20);
         const after = await (await mcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'tabs_list' } })).json() as any;
         expect(after.result.isError).toBeTrue();
+    });
+
+    const mcpWith = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${server.port}/mcp`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...headers },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+    });
+
+    test('refuses MCP requests a web page sent', async () => {
+        expect((await mcpWith({ origin: 'http://localhost:5173' })).status).toBe(403);
+        expect((await mcpWith({ 'sec-fetch-site': 'same-site' })).status).toBe(403);
+        expect((await mcpWith({ 'content-type': 'text/plain' })).status).toBe(415);
+        expect((await mcpWith({ 'content-type': 'application/x-www-form-urlencoded' })).status).toBe(415);
+    });
+
+    test('accepts MCP requests from command-line clients and the extension', async () => {
+        expect((await mcpWith({})).status).toBe(200);
+        expect((await mcpWith({ origin: SWITCHYARD_EXTENSION_ORIGIN })).status).toBe(200);
     });
 
     test('GET /mcp is not supported', async () => {

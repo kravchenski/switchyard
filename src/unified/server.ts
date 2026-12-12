@@ -8,7 +8,7 @@ import crypto from 'crypto';
 
 import { isEmptyToolCallResponse } from '../providers/deepseek/client.ts';
 import { conversationalShellText, describesShellCommand, stripEmptyFences, stripLeadingCallTail, hasFabricatedTranscript, isBrokenToolCall, parseToolCallJson, recoverBrokenBashToolCall, stripFabricatedTranscript, stripRejectedToolCalls, toolsToPrompt } from '../core/tools/tool-calls.ts';
-import { bearerToken, isLocalPeer, isLocalRequest, parseOrigins, parsePeers, tokenMatches } from '../gateway/security.ts';
+import { bearerToken, isExtensionOrigin, isFromWebPage, isJsonRequest, isLocalPeer, isLocalRequest, isSameOrigin, parseOrigins, parsePeers, tokenMatches } from '../gateway/security.ts';
 import { chatResponseToResponses, responsesToChatRequest } from '../gateway/responses.ts';
 import { ResponsesStreamTranslator } from '../gateway/responses-stream.ts';
 import { anthropicError, anthropicToChatRequest, chatToAnthropicMessage, estimateInputTokens } from '../api/anthropic/messages.ts';
@@ -104,6 +104,16 @@ app.use('*', bodyLimit({
     maxSize: maxBodyBytes,
     onError: (c) => c.json({ error: { message: 'Request body too large', type: 'invalid_request_error' } }, 413),
 }));
+
+app.on('POST', ['/v1/*', '/api/*'], async (c, next) => {
+    if (!isFromWebPage(c.req.raw, trustedOrigins) || isSameOrigin(c.req.raw)) return next();
+    return c.json({ error: { message: 'Web pages from other origins cannot call the model API', type: 'permission_error' } }, 403);
+});
+
+app.on(['POST', 'PUT', 'PATCH', 'DELETE'], '/v1/gateway/*', async (c, next) => {
+    if (!isFromWebPage(c.req.raw, trustedOrigins)) return next();
+    return c.json({ error: { message: 'Web pages cannot change gateway settings', type: 'permission_error' } }, 403);
+});
 
 const credentialStore = openCredentialStore();
 
@@ -683,12 +693,14 @@ const browserHub = new BrowserHub({
     },
 });
 
-app.get(BROWSER_BRIDGE_PATH, upgradeWebSocket(() => {
+app.get(BROWSER_BRIDGE_PATH, async (c, next) => {
+    if (isExtensionOrigin(c.req.header('origin') ?? null, trustedOrigins)) return next();
+    return c.json({ error: { message: 'Only the Switchyard browser extension can connect to the bridge', type: 'permission_error' } }, 403);
+}, upgradeWebSocket(() => {
     let socket: BridgeSocket | undefined;
     return {
         onOpen(_event, ws) {
             socket = { send: data => ws.send(data), close: (code, reason) => ws.close(code, reason) };
-            browserHub.open(socket);
         },
         onMessage(event) {
             if (socket && typeof event.data === 'string') browserHub.message(socket, event.data);
@@ -797,6 +809,12 @@ app.route('/v1/gateway', createAdminRoutes({
 }));
 
 app.post('/mcp', async (c) => {
+    if (isFromWebPage(c.req.raw, trustedOrigins)) {
+        return c.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Web pages cannot use the browser tools' } }, 403);
+    }
+    if (!isJsonRequest(c.req.raw)) {
+        return c.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Content-Type must be application/json' } }, 415);
+    }
     let body: unknown;
     try {
         body = await c.req.json();

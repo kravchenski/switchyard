@@ -95,6 +95,35 @@ export function isLocalRequest(request: Request, trustedOrigins: ReadonlySet<str
     return !origin || isLocalHostname(hostnameOf(origin)) || trustedOrigins.has(origin.toLowerCase());
 }
 
+const EXTENSION_SCHEME = 'chrome-extension://';
+
+/** The configured extension origins, or any Chrome extension when none is configured; never a web page. */
+export function isExtensionOrigin(origin: string | null, trustedOrigins: ReadonlySet<string>) {
+    const value = origin?.toLowerCase() ?? '';
+    return value.startsWith(EXTENSION_SCHEME) && (trustedOrigins.size === 0 || trustedOrigins.has(value));
+}
+
+/** Native clients such as the desktop app and command-line tools send neither Origin nor a cross-site Sec-Fetch-Site. */
+export function isNativeClient(request: Request) {
+    const site = request.headers.get('sec-fetch-site');
+    return !request.headers.has('origin') && (site === null || site === 'none');
+}
+
+export function isFromWebPage(request: Request, trustedOrigins: ReadonlySet<string>) {
+    return !isNativeClient(request) && !isExtensionOrigin(request.headers.get('origin'), trustedOrigins);
+}
+
+export function isSameOrigin(request: Request) {
+    const url = new URL(request.url);
+    const host = request.headers.get('host') ?? url.host;
+    return request.headers.get('origin')?.toLowerCase() === `${url.protocol}//${host}`.toLowerCase();
+}
+
+export function isJsonRequest(request: Request) {
+    const type = request.headers.get('content-type') ?? '';
+    return type.split(';')[0]!.trim().toLowerCase() === 'application/json';
+}
+
 export function isForwardableResponseHeader(name: string) {
     return !HOP_BY_HOP_HEADERS.has(name.toLowerCase());
 }

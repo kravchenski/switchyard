@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { bearerToken, isForwardableResponseHeader, isLocalPeer, isLocalRequest, isLoopbackAddress, parseOrigins, parsePeers, tokenMatches } from '../src/gateway/security.ts';
+import { bearerToken, isExtensionOrigin, isForwardableResponseHeader, isFromWebPage, isJsonRequest, isLocalPeer, isLocalRequest, isLoopbackAddress, isSameOrigin, parseOrigins, parsePeers, tokenMatches } from '../src/gateway/security.ts';
 
 describe('security boundaries', () => {
     test('protects the gateway with timing-safe bearer checks', () => {
@@ -112,4 +112,76 @@ describe('isLocalPeer', () => {
   test('trusts calls made inside the process, which have no connection', () => {
     expect(isLocalPeer(undefined, request)).toBe(true);
   });
+});
+
+describe('isExtensionOrigin', () => {
+    const extension = 'chrome-extension://dammhajbcgfiiaokdhfchhncfaknaemj';
+
+    test('accepts only a configured extension origin', () => {
+        const trusted = parseOrigins(extension);
+        expect(isExtensionOrigin(extension, trusted)).toBeTrue();
+        expect(isExtensionOrigin('chrome-extension://DAMMHAJBCGFIIAOKDHFCHHNCFAKNAEMJ', trusted)).toBeTrue();
+        expect(isExtensionOrigin('chrome-extension://someoneelse', trusted)).toBeFalse();
+    });
+
+    test('accepts any Chrome extension when none is configured', () => {
+        expect(isExtensionOrigin('chrome-extension://someoneelse', new Set())).toBeTrue();
+    });
+
+    test('never accepts web pages or a missing origin', () => {
+        for (const trusted of [new Set<string>(), parseOrigins('http://localhost:5173')]) {
+            expect(isExtensionOrigin('http://localhost:5173', trusted)).toBeFalse();
+            expect(isExtensionOrigin('https://attacker.example', trusted)).toBeFalse();
+            expect(isExtensionOrigin('null', trusted)).toBeFalse();
+            expect(isExtensionOrigin(null, trusted)).toBeFalse();
+        }
+    });
+});
+
+describe('isFromWebPage', () => {
+    const extension = 'chrome-extension://dammhajbcgfiiaokdhfchhncfaknaemj';
+    const trusted = parseOrigins(extension);
+    const fromPage = (headers: Record<string, string>) => isFromWebPage(new Request('http://localhost/mcp', { method: 'POST', headers }), trusted);
+
+    test('lets command-line clients and the extension through', () => {
+        expect(fromPage({})).toBeFalse();
+        expect(fromPage({ 'sec-fetch-site': 'none' })).toBeFalse();
+        expect(fromPage({ origin: extension, 'sec-fetch-site': 'cross-site' })).toBeFalse();
+    });
+
+    test('flags requests a web page sent', () => {
+        expect(fromPage({ origin: 'http://localhost:5173' })).toBeTrue();
+        expect(fromPage({ origin: 'null' })).toBeTrue();
+        expect(fromPage({ 'sec-fetch-site': 'same-site' })).toBeTrue();
+        expect(fromPage({ 'sec-fetch-site': 'cross-site' })).toBeTrue();
+        expect(fromPage({ origin: 'chrome-extension://someoneelse' })).toBeTrue();
+    });
+});
+
+describe('isJsonRequest', () => {
+    const json = (contentType?: string) => isJsonRequest(new Request('http://localhost/mcp', { method: 'POST', headers: contentType ? { 'content-type': contentType } : {} }));
+
+    test('accepts application/json with or without parameters', () => {
+        expect(json('application/json')).toBeTrue();
+        expect(json('Application/JSON; charset=utf-8')).toBeTrue();
+    });
+
+    test('rejects bodies a page can send without a preflight', () => {
+        expect(json('text/plain')).toBeFalse();
+        expect(json('application/x-www-form-urlencoded')).toBeFalse();
+        expect(json('multipart/form-data; boundary=x')).toBeFalse();
+        expect(json()).toBeFalse();
+    });
+});
+
+describe('isSameOrigin', () => {
+    const same = (origin?: string) => isSameOrigin(new Request('http://127.0.0.1:3260/v1/chat/completions', { headers: { host: '127.0.0.1:3260', ...(origin ? { origin } : {}) } }));
+
+    test('matches only the gateway origin', () => {
+        expect(same('http://127.0.0.1:3260')).toBeTrue();
+        expect(same('http://127.0.0.1:5173')).toBeFalse();
+        expect(same('http://localhost:3260')).toBeFalse();
+        expect(same('https://127.0.0.1:3260')).toBeFalse();
+        expect(same()).toBeFalse();
+    });
 });
