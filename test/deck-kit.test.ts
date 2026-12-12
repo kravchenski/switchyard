@@ -25,6 +25,18 @@ async function build(deck: object, env: Record<string, string> = {}) {
 const topic = (parts: object) => ({ type: 'topic', title: 'Two pumps side by side', points: ['The left ventricle pumps into the aorta [hall]'], model: { src: 'models/heart.glb', credit: 'Heart, NIH 3D, Public Domain', parts }, tour: [{ title: 'Out to the body', text: 'x [hall]', parts: ['aorta'], predict: { question: 'Where does it go?', options: ['Lungs', 'Body'], answer: 1 } }] });
 
 describe('science deck kit', () => {
+  test('keeps deck text from closing the script that carries it', async () => {
+    const hostile = '</script><script>alert(1)</script><!--';
+    const { dir, code, report } = await build({ title: 'Heart', pptx: false, sources: { hall: `Hall ${hostile}` }, slides: [{ type: 'title', title: hostile }, topic({ 'left.?ventricle': { label: 'Left ventricle' } }), { type: 'sources' }] });
+    expect(report.problems).toEqual([]);
+    expect(code).toBe(0);
+    const html = await readFile(join(dir, 'deck.html'), 'utf8');
+    expect(html).not.toContain('<script>alert(1)');
+    expect(html).not.toContain('</script><!--');
+    expect(html).toContain('\\u003c/script>\\u003cscript>alert(1)');
+    await rm(dir, { recursive: true, force: true });
+  });
+
   test('writes UTF-8 reports and pages where the console and files default to a Windows code page', async () => {
     const deck = { title: 'Сердце — heart', pptx: false, sources: { hall: 'Hall (2020). Физиология → heart.' }, slides: [{ type: 'title' }, topic({ 'left.?ventricle': { label: 'Левый желудочек' } }), { type: 'sources' }] };
     const { dir, code, report } = await build(deck, { PYTHONIOENCODING: 'cp1252', PYTHONUTF8: '0', LC_ALL: 'C' });

@@ -316,7 +316,7 @@ def page(deck, mode, base, models):
         path = base / src
         if path.is_file():
             assets[src] = base64.b64encode(path.read_bytes()).decode()
-    data = json.dumps(deck, ensure_ascii=False).replace("</", "<\\/")
+    data = json.dumps(deck, ensure_ascii=False).replace("<", "\\u003c")
     html = TEMPLATE.read_text(encoding="utf-8")
     html = html.replace("__TITLE__", re.sub(r"[<>&]", "", deck.get("title", "Deck")))
     html = html.replace("__MODE__", mode)

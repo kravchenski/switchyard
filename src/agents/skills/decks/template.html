@@ -129,8 +129,6 @@ body.topic .nav,body.topic .folio{display:none}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
 <body class="__MODE__">
-<script type="application/json" id="deck">__DECK__</script>
-<script type="application/json" id="assets">__ASSETS__</script>
 <main id="root"></main>
 <script type="module">
 import * as THREE from 'three';
@@ -140,8 +138,8 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { PDBLoader } from 'three/addons/loaders/PDBLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const deck = JSON.parse(document.getElementById('deck').textContent);
-const assets = JSON.parse(document.getElementById('assets').textContent);
+const deck = __DECK__;
+const assets = __ASSETS__;
 for (const [key, value] of Object.entries(deck.theme || {})) document.documentElement.style.setProperty(`--${key}`, value);
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
 const topicPage = document.body.classList.contains('topic');
