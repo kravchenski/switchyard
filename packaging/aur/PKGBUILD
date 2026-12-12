@@ -1,6 +1,6 @@
 # Maintainer: kravchenski
 pkgname=switchyard-bin
-pkgver=3.0.0
+pkgver=3.1.0
 pkgrel=1
 pkgdesc="Local OpenAI-compatible gateway for web AI chats and free model APIs"
 arch=('x86_64' 'aarch64')
@@ -13,8 +13,8 @@ conflicts=('switchyard')
 options=('!strip' '!debug')
 source_x86_64=("switchyard-${pkgver}-linux-x64.tar.gz::${url}/releases/download/v${pkgver}/switchyard-${pkgver}-linux-x64.tar.gz")
 source_aarch64=("switchyard-${pkgver}-linux-arm64.tar.gz::${url}/releases/download/v${pkgver}/switchyard-${pkgver}-linux-arm64.tar.gz")
-sha256sums_x86_64=('7ba9f374b3915447a79c031e314890fefe4e0c9d451029eb3d40f971ace357c9')
-sha256sums_aarch64=('ca9b20ae8ebe736d29663f8925d8c51ccf89c34ca337d877c95c3cae5214220d')
+sha256sums_x86_64=('23e2c37dd142e620b71314e77e22844a809b546018cb16bc05f90fe3b06e65fb')
+sha256sums_aarch64=('9adeffcd555c340f909cfe2264166600164c31d32e095e427349463ef397bc89')
 
 package() {
   cp -a "${srcdir}/usr" "${pkgdir}/"
