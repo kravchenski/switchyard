@@ -1,5 +1,29 @@
 # Changelog
 
+## [3.2.0](https://github.com/kravchenski/switchyard/compare/v3.1.0...v3.2.0) (2026-12-12)
+
+
+### Features
+
+* **desktop:** dot-matrix app icon and docs for the security fixes ([d0b9ddd](https://github.com/kravchenski/switchyard/commit/d0b9dddbaf4dfc4c538134fa9742a2fd045131f3))
+* **desktop:** use the dot-matrix mark from the top bar as the app icon and logo ([dbebbea](https://github.com/kravchenski/switchyard/commit/dbebbeabc43b3c1b529d056b11d3af5d5f4103ec))
+
+
+### Bug Fixes
+
+* **desktop:** show every connected provider on the yard ([f6a7813](https://github.com/kravchenski/switchyard/commit/f6a7813ab107425c24a91768986c538c86eb42a5))
+* **desktop:** show every connected provider on the yard and grow it to fit their tracks ([e4f4def](https://github.com/kravchenski/switchyard/commit/e4f4deff4fff2ba6b71c8363ceaf5b27913dc27a))
+
+
+### Documentation
+
+* describe the instance check, peer checks, custom provider keys and file modes ([80f7fd0](https://github.com/kravchenski/switchyard/commit/80f7fd0a750f0481e1971b144a7dba59e87d3f82))
+
+
+### Chores
+
+* **aur:** update switchyard-bin to 3.1.0 ([433dcad](https://github.com/kravchenski/switchyard/commit/433dcad2029ed90dfe1270038310cdcb1038a575))
+
 ## [3.1.0](https://github.com/kravchenski/switchyard/compare/v3.0.0...v3.1.0) (2026-12-12)
 
 
