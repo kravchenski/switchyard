@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.3.1](https://github.com/kravchenski/switchyard/compare/v3.3.0...v3.3.1) (2026-12-12)
+
+
+### Documentation
+
+* Arch install with paru, deck showcase and answers that finish ([c90b101](https://github.com/kravchenski/switchyard/commit/c90b10163b5117c0d83aabd0cf414a094b1880f1))
+* install the Arch package with paru from the repository PKGBUILD ([ba458eb](https://github.com/kravchenski/switchyard/commit/ba458ebb66b587b913addb6286589b00d1ffb156))
+* **readme:** show the deck styles and a sourced example deck, and explain answers that finish ([6845780](https://github.com/kravchenski/switchyard/commit/684578072023da9c5b6c5423ae01736ff019359b))
+
+
+### Chores
+
+* **aur:** update switchyard-bin to 3.3.0 ([cbcd013](https://github.com/kravchenski/switchyard/commit/cbcd0137e8061bec16658520278229831e079b1b))
+
 ## [3.3.0](https://github.com/kravchenski/switchyard/compare/v3.2.0...v3.3.0) (2026-12-12)
 
 
