@@ -146,7 +146,7 @@ for (const [key, value] of Object.entries(deck.theme || {})) document.documentEl
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
 const topicPage = document.body.classList.contains('topic');
 const order = [...(deck.citeOrder || [])];
-const esc = text => String(text ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = text => String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const cite = text => esc(text).replace(/\[([a-z0-9_-]+)\]/gi, (_, id) => {
   if (!deck.sources?.[id]) return '';
   if (!order.includes(id)) order.push(id);
@@ -528,7 +528,7 @@ const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'im
 function figureHtml(slide) {
   const image = slide.image, ext = image.src.split('.').pop().toLowerCase();
   const src = assets[image.src] ? `data:${MIME[ext] || 'image/png'};base64,${assets[image.src]}` : esc(image.src);
-  return `<figure class="fig"><img src="${src}" alt="${esc(image.caption || slide.title)}"><figcaption><b>Fig. ${slide.figure || ''}</b> ${cite(image.caption || '')}<span>${esc(image.credit || '')}</span></figcaption></figure>`;
+  return `<figure class="fig"><img src="${src}" alt="${esc(image.caption || slide.title)}"><figcaption><b>Fig. ${esc(slide.figure || '')}</b> ${cite(image.caption || '')}<span>${esc(image.credit || '')}</span></figcaption></figure>`;
 }
 
 function chartHtml(chart) {
