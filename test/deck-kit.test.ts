@@ -13,18 +13,28 @@ function glb(names: string[]) {
   return Buffer.concat([header, json]);
 }
 
-async function build(deck: object) {
+async function build(deck: object, env: Record<string, string> = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'switchyard-deck-'));
   await mkdir(join(dir, 'models'));
   await writeFile(join(dir, 'models', 'heart.glb'), glb(['Left_Ventricle', 'Aorta']));
   await writeFile(join(dir, 'deck.json'), JSON.stringify(deck));
-  const run = Bun.spawnSync(['python3', BUILD, 'build', join(dir, 'deck.json')]);
+  const run = Bun.spawnSync(['python3', BUILD, 'build', join(dir, 'deck.json')], { env: { ...process.env, ...env } });
   return { dir, code: run.exitCode, report: JSON.parse(run.stdout.toString()) };
 }
 
 const topic = (parts: object) => ({ type: 'topic', title: 'Two pumps side by side', points: ['The left ventricle pumps into the aorta [hall]'], model: { src: 'models/heart.glb', credit: 'Heart, NIH 3D, Public Domain', parts }, tour: [{ title: 'Out to the body', text: 'x [hall]', parts: ['aorta'], predict: { question: 'Where does it go?', options: ['Lungs', 'Body'], answer: 1 } }] });
 
 describe('science deck kit', () => {
+  test('writes UTF-8 reports and pages where the console and files default to a Windows code page', async () => {
+    const deck = { title: 'Сердце — heart', pptx: false, sources: { hall: 'Hall (2020). Физиология → heart.' }, slides: [{ type: 'title' }, topic({ 'left.?ventricle': { label: 'Левый желудочек' } }), { type: 'sources' }] };
+    const { dir, code, report } = await build(deck, { PYTHONIOENCODING: 'cp1252', PYTHONUTF8: '0', LC_ALL: 'C' });
+    expect(report.problems).toEqual([]);
+    expect(code).toBe(0);
+    expect(await readFile(join(dir, 'deck.html'), 'utf8')).toContain('Сердце — heart');
+    expect(await readFile(join(dir, 'topics', '02-two-pumps-side-by-side.html'), 'utf8')).toContain('Левый желудочек');
+    await rm(dir, { recursive: true, force: true });
+  });
+
   test('asks for a prediction step with a valid answer', async () => {
     const plain = topic({ aorta: {} });
     const broken = { ...topic({ aorta: {} }), tour: [{ title: 'Out', text: 'x [hall]', parts: ['aorta'], predict: { question: 'Where?', options: ['Lungs'], answer: 3 } }] };

@@ -44,7 +44,7 @@ def glb_names(path):
 
 
 def pdb_names(path):
-    return sorted({line[76:78].strip() or line[12:14].strip() for line in Path(path).read_text(errors="ignore").splitlines() if line.startswith(("ATOM", "HETATM"))})
+    return sorted({line[76:78].strip() or line[12:14].strip() for line in Path(path).read_text(encoding="utf-8", errors="ignore").splitlines() if line.startswith(("ATOM", "HETATM"))})
 
 
 def part_names(path):
@@ -132,7 +132,7 @@ def write_glb(path, parts):
 def bp3d(organ, target):
     import zipfile
     cache = bp3d_cache()
-    rows = [line.split("\t") for line in (cache / "partof_element_parts.txt").read_text().splitlines()[1:] if line.count("\t") >= 2]
+    rows = [line.split("\t") for line in (cache / "partof_element_parts.txt").read_text(encoding="utf-8").splitlines()[1:] if line.count("\t") >= 2]
     concepts = {}
     for concept, name, element in rows:
         concepts.setdefault((concept, name), []).append(element)
@@ -317,7 +317,7 @@ def page(deck, mode, base, models):
         if path.is_file():
             assets[src] = base64.b64encode(path.read_bytes()).decode()
     data = json.dumps(deck, ensure_ascii=False).replace("</", "<\\/")
-    html = TEMPLATE.read_text()
+    html = TEMPLATE.read_text(encoding="utf-8")
     html = html.replace("__TITLE__", re.sub(r"[<>&]", "", deck.get("title", "Deck")))
     html = html.replace("__MODE__", mode)
     html = html.replace("__ASSETS__", json.dumps(assets))
@@ -345,7 +345,7 @@ def slug(text):
 def build(spec):
     spec = Path(spec)
     base = spec.parent
-    deck = json.loads(spec.read_text())
+    deck = json.loads(spec.read_text(encoding="utf-8"))
     problems = check(deck, base)
     order = []
     for ident in cite_ids(deck.get("slides", [])):
@@ -370,10 +370,10 @@ def build(spec):
         topic["citeOrder"] = own
         topic["sources"] = {i: deck["sources"][i] for i in own}
         topics.mkdir(exist_ok=True)
-        (topics / name).write_text(page(topic, "topic", base, [slide["model"]["src"]]))
+        (topics / name).write_text(page(topic, "topic", base, [slide["model"]["src"]]), encoding="utf-8")
         written.append(f"topics/{name}")
     models = sorted({s["model"]["src"] for s in deck["slides"] if s.get("model")} | {s["image"]["src"] for s in deck["slides"] if s.get("image")} | ({deck["image"]["src"]} if deck.get("image") else set()))
-    (base / "deck.html").write_text(page(deck, "deck", base, models))
+    (base / "deck.html").write_text(page(deck, "deck", base, models), encoding="utf-8")
     written.insert(0, "deck.html")
     if deck.get("pptx", True):
         failure = export_pptx(deck, base)
@@ -407,4 +407,6 @@ def main(args):
 
 if __name__ == "__main__":
     os.umask(0o022)
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    sys.stderr.reconfigure(encoding="utf-8")
     sys.exit(main(sys.argv[1:]))
