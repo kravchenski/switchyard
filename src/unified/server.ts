@@ -63,6 +63,7 @@ import { askPplxDecider, PPLX_DECIDER } from '../core/decisions/pplx.ts';
 import { createDeepSeekProvider } from '../providers/deepseek/provider.ts';
 import { BrowserHub, type BridgeSocket } from '../browser-bridge/hub.ts';
 import { handleMcpPost } from '../browser-bridge/mcp.ts';
+import { ensureInstanceKey, instanceProof } from '../gateway/instance.ts';
 
 export const app = new Hono();
 const config = loadConfig();
@@ -713,6 +714,12 @@ app.get(BROWSER_BRIDGE_PATH, async (c, next) => {
 
 app.get('/v1/gateway/browser', c => c.json(browserHub.status()));
 
+app.get('/v1/gateway/instance', (c) => {
+    const proof = instanceProof(ensureInstanceKey(), c.req.query('challenge') ?? '');
+    if (!proof) return c.json({ error: { message: 'challenge must be 64 hex characters', type: 'invalid_request_error' } }, 400);
+    return c.json({ proof });
+});
+
 let secretState: SecretState = 'missing';
 
 async function openAccountsSecret() {
@@ -1239,6 +1246,7 @@ app.post('/api/v1/responses', handleResponses);
 
 export async function startUnifiedServer() {
     await openAccountsSecret();
+    ensureInstanceKey();
     loadModelStatistics();
     syncCustomProviders();
     await refreshModelLists();
