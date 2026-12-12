@@ -242,7 +242,7 @@ Everything here has a free tier or works through your own signed-in web account.
 
 - Keys go in `.env` (see `.env.example`) or are saved encrypted from the desktop app.
 - **Several keys per provider:** `GROQ_API_KEY=k1,k2,k3` or `["k1","k2"]`. Switchyard sticks to the key that works and switches to the next one in the same request when a key is rate-limited, out of quota or rejected.
-- **Your own providers:** **Add your own provider** on the Providers page takes an id, a name and a base URL (https, or http on localhost); save its key on its page. Keys for built-in providers are never sent to it.
+- **Your own providers:** **Add your own provider** on the Providers page takes an id, a name and a base URL (https, or http on localhost); save its key on its page. It uses only the keys saved for it: keys of built-in providers and environment variables are never sent to it, and an id whose `<ID>_API_KEY` belongs to a built-in provider or to `GATEWAY_API_KEY` is refused.
 - **Gentle on DeepSeek accounts:** each account keeps requests in one chat, sends one message at a time and waits `WEB_CHAT_MIN_INTERVAL_MS` (2 s) after the previous answer. Heavy automated traffic still breaks the site's terms; use API providers for bots.
 - Models a key cannot use are detected and hidden. `bun run models:check` checks every model of every provider (about a minute for ~500 API models) and hides the ones that time out or fail; they come back after 24 hours or on the next check. Add `--web` to include the DeepSeek web chat and `-v` to list each failure.
 
@@ -372,10 +372,11 @@ Questions are batched into one compact JSON answer. Decisions prefer non-reasoni
 | `POST` | `/mcp` | Browser tools from the Switchyard extension over MCP (Streamable HTTP) |
 | `GET` | `/browser/ws` | WebSocket the extension connects to |
 | `GET` | `/v1/gateway/browser` | Whether the extension is connected and how many tools it offers |
+| `GET` | `/v1/gateway/instance?challenge=<64 hex>` | HMAC of the challenge with `instance.key`, so the desktop app can tell its own gateway from another program on the port; answers callers on this machine without a key |
 | `GET` · `POST` · `PUT` · `DELETE` | `/v1/gateway/accounts`, `/custom-providers`, `/providers/:id/auto`, `/auto`, `/agents` | The desktop app's admin API: keys, your own providers, the `auto` order and agent setup. Accepted only from this machine unless `GATEWAY_API_KEY` is set |
 | `GET` | `/health` | Liveness |
 
-DeepSeek also runs as a standalone OpenAI-compatible service: `bun run start:deepseek` serves `/api/v1/models` and `/api/v1/chat/completions` on port 3265 and describes them in an OpenAPI 3.1 spec at `/api/openapi.json`.
+DeepSeek also runs as a standalone OpenAI-compatible service: `bun run start:deepseek` serves `/api/v1/models` and `/api/v1/chat/completions` on port 3265 and describes them in an OpenAPI 3.1 spec at `/api/openapi.json`. Like the gateway, without `GATEWAY_API_KEY` it answers only this machine and `TRUSTED_PEERS`, whatever `Host` header a request sends.
 
 </details>
 
@@ -387,7 +388,7 @@ DeepSeek also runs as a standalone OpenAI-compatible service: `bun run start:dee
 |---|---|---|
 | `UNIFIED_PORT` | `3260` | Server port |
 | `HOST` | `127.0.0.1` | Bind address; without `GATEWAY_API_KEY` only requests from this machine are accepted |
-| `GATEWAY_API_KEY` | — | Require this bearer token on every request except `/health` |
+| `GATEWAY_API_KEY` | — | Require this bearer token (or `x-api-key`) on every request except `/health` and the instance check from this machine |
 | `TRUSTED_PEERS` | — | Comma-separated IPv4 addresses or CIDR ranges whose requests count as local without `GATEWAY_API_KEY`; `docker compose` sets the Docker bridge (`172.16.0.0/12`) |
 | `EXTENSION_ORIGINS` | Switchyard extension | Comma-separated browser extension origins allowed to call `localhost` without `GATEWAY_API_KEY`; `none` turns it off |
 | `<PROVIDER>_API_KEY` | — | One key or a list per provider (see `.env.example`) |
@@ -395,7 +396,7 @@ DeepSeek also runs as a standalone OpenAI-compatible service: `bun run start:dee
 | `AUTO_MODELS` | — | Fixed `auto` chain instead of the measured one |
 | `WEB_CHAT_MIN_INTERVAL_MS` | `2000` | Minimum pause after the previous answer (or message, whichever is later) before the next message to the same web chat account |
 | `ACCOUNTS_SECRET` | Config file, then OS keyring | Encrypts saved keys in `session/credentials.enc`; the gateway creates it on first start and keeps a durable copy outside the data directory |
-| `ACCOUNTS_SECRET_FILE` | OS config directory | Override the durable secret file (Linux: `~/.config/free-ai-gateway/secret`) |
+| `ACCOUNTS_SECRET_FILE` | OS config directory | Override the durable secret file (Linux: `~/.config/free-ai-gateway/secret`); `instance.key` (mode `0600`) is created next to it |
 
 If saved keys cannot be decrypted, restore the original secret or unlock the system keyring. If the original secret is lost, **Reset keys** on the desktop Providers page moves the encrypted vault to a timestamped backup and creates a new secret; then add the API keys again.
 
@@ -409,7 +410,9 @@ If saved keys cannot be decrypted, restore the original secret or unlock the sys
 docker compose up -d
 ```
 
-Runs the gateway on `127.0.0.1:3260` with `.env` and the `session/`, `data/` and `logs/` folders mounted. Requests from this machine reach the container through the Docker bridge, which `TRUSTED_PEERS` lets in; to publish the port to other machines, set `GATEWAY_API_KEY`.
+Runs the gateway on `127.0.0.1:3260` with `.env` and the `session/`, `data/` and `logs/` folders mounted. Requests from this machine reach the container through the Docker bridge, which `TRUSTED_PEERS` lets in. That also lets in every other container on the Docker bridge, so set `GATEWAY_API_KEY` if you run containers you do not trust, and always before publishing the port to other machines.
+
+The desktop app cannot check a gateway in a container, because `instance.key` stays inside it, so it sends that gateway no keys or tokens; put them in `.env` instead.
 
 </details>
 
@@ -463,6 +466,8 @@ Switchyard is MIT-licensed and runs on your machine. The models come from free A
 <br>
 
 The gateway listens on `127.0.0.1` and accepts requests only from your machine unless you set `GATEWAY_API_KEY`. Each request goes to the provider that answers it, and nowhere else. Saved API keys are encrypted with `ACCOUNTS_SECRET` in `session/credentials.enc`; DeepSeek tokens stay in `session/deepseek/`.
+
+Before the desktop app sends a key, a token or the `GATEWAY_API_KEY` to the gateway, and before **Stop** ends it, the gateway has to prove it holds `instance.key`, a random key in a `0600` file next to the accounts secret. Another program that takes port 3260 first gets nothing. Agent configs that hold a key are written with mode `0600`.
 
 </details>
 
