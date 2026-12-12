@@ -5,7 +5,7 @@ export const TOOL_SELECTION_THRESHOLD = 15;
 const KEEP_PROBABILITY = 0.35;
 const QUESTIONS_PER_REQUEST = 60;
 const CACHE_SIZE = 200;
-const CORE_TOOLS = /^(?:read|write|edit|multiedit|bash|shell|local_shell|exec_command|write_stdin|apply_patch|glob|grep|ls|list|find|view|str_replace_based_edit_tool|todowrite|todo_write|update_plan|task|agent|webfetch|web_fetch|websearch|web_search)$/i;
+const CORE_TOOLS = /^(?:read|read_file|write|write_file|edit|multiedit|bash|terminal|shell|local_shell|exec_command|write_stdin|apply_patch|patch|process|glob|grep|search_files|ls|list|find|view|str_replace_based_edit_tool|todowrite|todo_write|update_plan|task|agent|webfetch|web_fetch|websearch|web_search)$/i;
 
 export type Tool = Record<string, any>;
 

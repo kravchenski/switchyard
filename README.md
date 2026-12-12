@@ -311,6 +311,8 @@ For requests that carry tools. Switch each one on the desktop Settings page:
 | `--tools` | on | With more than 15 tools, keeps only the ones the task needs (core and already used tools always stay). |
 | `--rtk` | on | Runs the agent's shell commands through the installed [rtk](https://github.com/rtk-ai/rtk) (`git status` → `rtk git status`) while the model keeps seeing its own commands. |
 
+Tool requests use brief action instructions for both native and text-based tools. Private reasoning stays out of coding responses. LFM2.5-24B-A2B's implicit `<think>` prefill and Pythonic calls (`[bash(command='...')]`) are handled even when an upstream server returns them as text; this separates reasoning from the answer but does not disable the model's internal thinking. Core workspace tools bypass the decision model.
+
 <details>
 <summary><b>How the 69k → 7k tokens was measured</b></summary>
 <br>
@@ -331,7 +333,7 @@ The headers `x-gateway-compacted`, `x-gateway-tools` and `x-gateway-rtk` show wh
 | **[jevgrep](https://github.com/dzhng/jevgrep)** | the agent finds code by asking what it does instead of reading whole folders | `jg auth` → Custom endpoint, base URL `http://localhost:3260/v1`, model `auto`; then `jg skill` in your project |
 | **[fast-jev-compaction](https://github.com/tamaratran/fast-jev-compaction)** | drops tool calls and results the conversation no longer needs, keeps the rest verbatim | library: `compactMessages(transcript, { baseUrl: 'http://localhost:3260/v1/systemone', apiKey: 'local' })`; its CLI scripts: `JEV_BASE_URL=http://localhost:3260/v1/systemone`. Its Claude Code plugin always calls TypeSafe |
 
-Each Jev question costs one request to a fast API model, so the savings pay off on long agent sessions rather than short chats.
+Questions are batched into one compact JSON answer. Decisions prefer non-reasoning API models, ranked by observed latency. A delayed request starts a fallback after 750 ms, with up to three candidates and an 8-second deadline covering connection and generation; an explicitly selected model uses only that model. If all candidates require reasoning (such as an explicitly selected LFM2.5-24B-A2B), they get a 1,024-token thinking allowance in addition to the answer budget and a 30-second deadline. The first complete, valid answer cancels the other requests. Identical in-flight requests share work, and successful answers are cached for 30 seconds. Invalid or missing answers trigger fallback instead of fabricated neutral probabilities.
 
 ## Images
 

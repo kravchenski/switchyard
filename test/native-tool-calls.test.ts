@@ -50,6 +50,19 @@ describe('native tool calls', () => {
     expect(provider.capabilities('groq/other').nativeTools).toBeTrue();
     expect(calls).toBe(1);
   });
+
+  test('forwards a bounded decision budget and temperature over provider defaults', async () => {
+    let body: any;
+    const provider = createApiProvider(apiKeyProvider('groq')!, {
+      env: { GROQ_API_KEY: 'k' },
+      fetch: (async (_url: string, init: RequestInit) => {
+        body = JSON.parse(String(init.body));
+        return sse([]);
+      }) as unknown as typeof fetch,
+    });
+    await provider.stream({ model: 'groq/llama', messages: [], maxTokens: 256, temperature: 0.1 });
+    expect(body).toMatchObject({ max_tokens: 256, temperature: 0.1 });
+  });
 });
 
 describe('text tool calls from web chats', () => {

@@ -47,6 +47,7 @@
         "package:desktop": "bun run scripts/build-desktop.ts --package",
         "smoke": "bun run scripts/smoke_test.ts",
         "models:check": "bun run scripts/check-models.ts",
+        "bench:agents": "bun run scripts/bench-agents.ts",
         "web": "bun run src/web/server.ts",
         "web:dev": "bun --watch src/web/server.ts"
     },
