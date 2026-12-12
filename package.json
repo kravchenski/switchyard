@@ -1,6 +1,6 @@
 {
     "name": "switchyard",
-    "version": "3.2.0",
+    "version": "3.3.0",
     "description": "Local OpenAI-compatible gateway for web AI chats and free model APIs",
     "author": "kravchenski",
     "license": "MIT",

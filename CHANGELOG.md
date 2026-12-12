@@ -1,5 +1,38 @@
 # Changelog
 
+## [3.3.0](https://github.com/kravchenski/switchyard/compare/v3.2.0...v3.3.0) (2026-12-12)
+
+
+### Features
+
+* **agents:** install the deck styles and teach the deck skill to pick one ([f7166fc](https://github.com/kravchenski/switchyard/commit/f7166fc3884f8e5da348803e24ab4802a80c120c))
+* **decks:** add agenda and dashboard slides, stat cards on pictures and multi-series charts ([0c86709](https://github.com/kravchenski/switchyard/commit/0c86709585ec9c8751bcbc7e428f57d1c892bb7d))
+* **decks:** add agenda, dashboard and stat card layouts ([974773f](https://github.com/kravchenski/switchyard/commit/974773fb293992223aff154ff1dd3e10bd2b17ed))
+* **decks:** add eight named deck styles with a previewing gallery and styled pptx export ([1e91959](https://github.com/kravchenski/switchyard/commit/1e91959f91a417df6f879172aac36469fad93f92))
+* **decks:** add named deck styles with a previewing gallery ([5811c26](https://github.com/kravchenski/switchyard/commit/5811c261b7e3070c28353d756131bdf3198b8761))
+* **router:** continue an auto reply on the next model when it is empty, drops or stalls ([ac662d7](https://github.com/kravchenski/switchyard/commit/ac662d7b20a72c81095fbf631fe96875f7d5c8dd))
+* **router:** keep only auto and continue a reply on the next model when it fails ([fbc46e6](https://github.com/kravchenski/switchyard/commit/fbc46e65790631f0264e5db9fcb36736ad900740))
+
+
+### Bug Fixes
+
+* **decks:** stop darkening pictures on dark deck styles ([5983297](https://github.com/kravchenski/switchyard/commit/5983297abc878780863d58476e0bd424f8efa663))
+
+
+### Refactoring
+
+* **agents:** drop the vision and agent aliases from agent model lists ([c0993a4](https://github.com/kravchenski/switchyard/commit/c0993a4be7f76eaf9ad98dfb99503d4ec2dd9a13))
+
+
+### Documentation
+
+* **decks:** describe the agenda, dashboard and stat card layouts in the deck skill ([a6c5d1e](https://github.com/kravchenski/switchyard/commit/a6c5d1e480b922e3fc1f070f3f2e8511f375ec2d))
+
+
+### Chores
+
+* **aur:** update switchyard-bin to 3.2.0 ([b86fef3](https://github.com/kravchenski/switchyard/commit/b86fef31aa6456e428a79fe9897be2626c136d6b))
+
 ## [3.2.0](https://github.com/kravchenski/switchyard/compare/v3.1.0...v3.2.0) (2026-12-12)
 
 
