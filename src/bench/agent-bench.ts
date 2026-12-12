@@ -60,8 +60,9 @@ function tool(name: string, description: string, properties: Record<string, unkn
 
 export function insideProject(root: string, path: unknown) {
   if (typeof path !== 'string' || !path.trim()) return undefined;
-  const target = resolve(root, path);
-  return target === root || target.startsWith(root + sep) ? target : undefined;
+  const base = resolve(root);
+  const target = resolve(base, path);
+  return target === base || target.startsWith(base + sep) ? target : undefined;
 }
 
 function listFiles(root: string, folder: string): string[] {

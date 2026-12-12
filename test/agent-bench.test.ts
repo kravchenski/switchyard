@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { describesCommands, formatSummary, insideProject, runBenchTask, runTests, summarize, type TaskResult } from '../src/bench/agent-bench.ts';
 import { BENCH_TASKS, TEST_FILE, type BenchTask } from '../src/bench/tasks.ts';
@@ -219,7 +219,7 @@ describe('agent benchmark', () => {
   });
 
   test('keeps file tools inside the project folder', () => {
-    expect(insideProject('/tmp/project', 'src/a.ts')).toBe('/tmp/project/src/a.ts');
+    expect(insideProject('/tmp/project', 'src/a.ts')).toBe(join(resolve('/tmp/project'), 'src', 'a.ts'));
     expect(insideProject('/tmp/project', '../other/a.ts')).toBeUndefined();
     expect(insideProject('/tmp/project', '/etc/passwd')).toBeUndefined();
     expect(insideProject('/tmp/project', '/tmp/project-evil/a.ts')).toBeUndefined();
