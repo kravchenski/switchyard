@@ -34,6 +34,8 @@ generated LiteLLM bridge configuration.
 
 The desktop app calls `POST /v1/gateway/agents` with `{"agents": ["pi"], "browserTools": true}`.
 Only native clients may call it: requests with an `Origin` or `Sec-Fetch-Site` header are refused.
+Config files that hold the gateway key are written with mode `0600` and new folders with `0700`;
+model ids and URLs are escaped in Codex TOML, and model ids with control characters are skipped.
 
 By default the installer adds `"permission": { "bash": "ask", "webfetch": "ask" }`
 to the OpenCode config, so OpenCode asks before it runs a shell command or fetches
