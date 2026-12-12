@@ -108,6 +108,18 @@ runs:
         VERSION: ${{ inputs.version }}
       run: perl -pi -e 's/^version = ".*"/version = "$ENV{VERSION}"/ if $. < 6' desktop/Cargo.toml
 
+    - name: Fetch AppRun executable by every user
+      if: runner.os == 'Linux' && contains(inputs.formats, 'appimage')
+      shell: bash
+      env:
+        TRIPLE: ${{ inputs.triple }}
+      run: |
+        arch=${TRIPLE%%-*}
+        tools="$HOME/.cache/.cargo-packager/AppImage"
+        mkdir -p "$tools"
+        curl -fsSL --retry 3 -o "$tools/AppRun-$arch" "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
+        chmod 755 "$tools/AppRun-$arch"
+
     - name: Package
       shell: bash
       working-directory: desktop
