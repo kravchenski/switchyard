@@ -8,7 +8,7 @@ import crypto from 'crypto';
 
 import { isEmptyToolCallResponse } from '../providers/deepseek/client.ts';
 import { conversationalShellText, stripEmptyFences, stripLeadingCallTail, hasFabricatedTranscript, isBrokenToolCall, parseToolCallJson, recoverBrokenBashToolCall, stripFabricatedTranscript, stripRejectedToolCalls, toolsToPrompt } from '../core/tools/tool-calls.ts';
-import { bearerToken, isLocalPeer, isLocalRequest, parseOrigins, tokenMatches } from '../gateway/security.ts';
+import { bearerToken, isLocalPeer, isLocalRequest, parseOrigins, parsePeers, tokenMatches } from '../gateway/security.ts';
 import { chatResponseToResponses, responsesToChatRequest } from '../gateway/responses.ts';
 import { ResponsesStreamTranslator } from '../gateway/responses-stream.ts';
 import { anthropicError, anthropicToChatRequest, chatToAnthropicMessage, estimateInputTokens } from '../api/anthropic/messages.ts';
@@ -68,6 +68,7 @@ const port = config.UNIFIED_PORT;
 const host = config.HOST;
 const apiKey = config.GATEWAY_API_KEY;
 const trustedOrigins = parseOrigins(config.EXTENSION_ORIGINS);
+const trustedPeers = parsePeers(config.TRUSTED_PEERS);
 const maxBodyBytes = 25 * 1024 * 1024;
 
 const requestIds = new WeakMap<Request, string>();
@@ -88,7 +89,7 @@ app.use('*', async (c, next) => {
 
 app.use('*', async (c, next) => {
     if (c.req.path === '/health') return next();
-    if (!apiKey && !(isLocalPeer(c.env, c.req.raw) && isLocalRequest(c.req.raw, trustedOrigins))) {
+    if (!apiKey && !(isLocalPeer(c.env, c.req.raw, trustedPeers) && isLocalRequest(c.req.raw, trustedOrigins))) {
         return c.json({ error: { message: 'Set GATEWAY_API_KEY to accept requests from other hosts or web pages', type: 'permission_error' } }, 403);
     }
     // Browsers cannot set headers on a WebSocket handshake, so the bridge may pass the key in the query.
@@ -788,7 +789,7 @@ app.route('/v1/gateway', createAdminRoutes({
         const available = await loadAvailableModels(options.baseUrl, options.apiKey);
         return installAgentIntegrations(options, available.ids, available.images);
     },
-    trusted: c => Boolean(apiKey) || isLocalPeer(c.env, c.req.raw),
+    trusted: c => Boolean(apiKey) || isLocalPeer(c.env, c.req.raw, trustedPeers),
     changed: async () => {
         syncCustomProviders();
         forgetSavedKeys();

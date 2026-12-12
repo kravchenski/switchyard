@@ -19,6 +19,7 @@ const envSchema = z.object({
     SESSION_DIR: text('session'),
     GATEWAY_API_KEY: optionalText,
     EXTENSION_ORIGINS: text(SWITCHYARD_EXTENSION_ORIGIN),
+    TRUSTED_PEERS: optionalText,
     AUTO_MODELS: optionalText,
     WEB_CHAT_MIN_INTERVAL_MS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(600_000).default(2_000)),
     AUTO_FIRST_CHUNK_TIMEOUT_MS: z.preprocess(blankToUndefined, z.coerce.number().int().min(0).max(600_000).default(60_000)),

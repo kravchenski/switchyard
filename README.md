@@ -109,7 +109,7 @@ cd switchyard
 docker compose up -d
 ```
 
-Set `GATEWAY_API_KEY` when the port is reachable from other machines.
+It listens on `127.0.0.1:3260`; set `GATEWAY_API_KEY` before publishing the port to other machines.
 
 </td>
 </tr>
@@ -384,6 +384,7 @@ DeepSeek also runs as a standalone OpenAI-compatible service: `bun run start:dee
 | `UNIFIED_PORT` | `3260` | Server port |
 | `HOST` | `127.0.0.1` | Bind address; without `GATEWAY_API_KEY` only requests from this machine are accepted |
 | `GATEWAY_API_KEY` | — | Require this bearer token on every request except `/health` |
+| `TRUSTED_PEERS` | — | Comma-separated IPv4 addresses or CIDR ranges whose requests count as local without `GATEWAY_API_KEY`; `docker compose` sets the Docker bridge (`172.16.0.0/12`) |
 | `EXTENSION_ORIGINS` | Switchyard extension | Comma-separated browser extension origins allowed to call `localhost` without `GATEWAY_API_KEY`; `none` turns it off |
 | `<PROVIDER>_API_KEY` | — | One key or a list per provider (see `.env.example`) |
 | `LONG_PROMPT_CHARS` | `240000` | Prompts longer than this (about 60k tokens) are sent first to a web chat that reads long prompts quickly (DeepSeek); `0` turns it off |
@@ -404,7 +405,7 @@ If saved keys cannot be decrypted, restore the original secret or unlock the sys
 docker compose up -d
 ```
 
-Runs the gateway on port 3260 with `.env` and the `session/`, `data/` and `logs/` folders mounted. Requests from other machines need `GATEWAY_API_KEY`.
+Runs the gateway on `127.0.0.1:3260` with `.env` and the `session/`, `data/` and `logs/` folders mounted. Requests from this machine reach the container through the Docker bridge, which `TRUSTED_PEERS` lets in; to publish the port to other machines, set `GATEWAY_API_KEY`.
 
 </details>
 

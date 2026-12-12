@@ -49,10 +49,36 @@ export function isLoopbackAddress(address: string | undefined) {
     return ip === '::1' || /^127(\.\d{1,3}){3}$/.test(ip);
 }
 
-export function isLocalPeer(server: unknown, request: Request) {
+type PeerNetwork = { base: number; mask: number };
+
+function ipv4(address: string) {
+    const parts = address.toLowerCase().replace(/^::ffff:/, '').split('.');
+    if (parts.length !== 4 || parts.some(part => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return undefined;
+    return parts.reduce((value, part) => value * 256 + Number(part), 0);
+}
+
+/** Parses TRUSTED_PEERS: comma-separated IPv4 addresses or CIDR ranges; malformed entries are skipped. */
+export function parsePeers(value: string | undefined): PeerNetwork[] {
+    return (value ?? '').split(',').map(entry => entry.trim()).filter(Boolean).flatMap(entry => {
+        const [address, bits = '32'] = entry.split('/');
+        const ip = ipv4(address ?? '');
+        const prefix = Number(bits);
+        if (ip === undefined || !/^\d{1,2}$/.test(bits) || prefix > 32) return [];
+        const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+        return [{ base: (ip & mask) >>> 0, mask }];
+    });
+}
+
+function inNetworks(address: string | undefined, networks: readonly PeerNetwork[]) {
+    const ip = ipv4(address ?? '');
+    return ip !== undefined && networks.some(network => ((ip & network.mask) >>> 0) === network.base);
+}
+
+export function isLocalPeer(server: unknown, request: Request, trusted: readonly PeerNetwork[] = []) {
     if (!server || typeof server !== 'object' || !('requestIP' in server) || typeof server.requestIP !== 'function') return true;
     const peer: unknown = server.requestIP(request);
-    return isLoopbackAddress(peer && typeof peer === 'object' && 'address' in peer && typeof peer.address === 'string' ? peer.address : undefined);
+    const address = peer && typeof peer === 'object' && 'address' in peer && typeof peer.address === 'string' ? peer.address : undefined;
+    return isLoopbackAddress(address) || inNetworks(address, trusted);
 }
 
 /** Parses a comma-separated origin list; "none" turns it off. */

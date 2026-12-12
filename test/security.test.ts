@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { bearerToken, isForwardableResponseHeader, isLocalPeer, isLocalRequest, isLoopbackAddress, parseOrigins, tokenMatches } from '../src/gateway/security.ts';
+import { bearerToken, isForwardableResponseHeader, isLocalPeer, isLocalRequest, isLoopbackAddress, parseOrigins, parsePeers, tokenMatches } from '../src/gateway/security.ts';
 
 describe('security boundaries', () => {
     test('protects the gateway with timing-safe bearer checks', () => {
@@ -95,6 +95,20 @@ describe('isLocalPeer', () => {
     expect(isLocalPeer(from('127.0.0.1'), request)).toBe(true);
     expect(isLocalPeer(from('192.168.1.20'), request)).toBe(false);
   });
+  test('also trusts the networks listed in TRUSTED_PEERS, such as the Docker bridge', () => {
+    const docker = parsePeers('172.16.0.0/12');
+    expect(isLocalPeer(from('172.18.0.1'), request, docker)).toBe(true);
+    expect(isLocalPeer(from('::ffff:172.17.0.1'), request, docker)).toBe(true);
+    expect(isLocalPeer(from('172.32.0.1'), request, docker)).toBe(false);
+    expect(isLocalPeer(from('192.168.1.20'), request, docker)).toBe(false);
+  });
+
+  test('ignores malformed TRUSTED_PEERS entries', () => {
+    expect(parsePeers('nonsense, 10.0.0.0/33, ,10.1.2.3')).toHaveLength(1);
+    expect(isLocalPeer(from('10.1.2.3'), request, parsePeers('10.1.2.3'))).toBe(true);
+    expect(isLocalPeer(from('10.1.2.4'), request, parsePeers(undefined))).toBe(false);
+  });
+
   test('trusts calls made inside the process, which have no connection', () => {
     expect(isLocalPeer(undefined, request)).toBe(true);
   });
