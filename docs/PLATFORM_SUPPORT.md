@@ -1,12 +1,31 @@
 # Platform Support
 
-FreeQwenApi uses Bun for the host runtime and supports:
+Switchyard runs as a native desktop app with the gateway bundled, or as the gateway alone on Bun or in Docker.
 
-| Platform | Web chats (browser) | Native DeepSeek | Docker Compose | CI |
+| Platform | Desktop app | Gateway on Bun | Docker Compose | CI |
 | --- | --- | --- | --- | --- |
-| Linux x64/arm64 | Supported | Supported | Supported | Tested |
-| macOS arm64/x64 | Supported | Supported | Docker Desktop | Tested |
-| Windows x64 | Supported | Supported | Docker Desktop / WSL2 | Tested |
+| Linux x64/arm64 | `.pkg.tar.zst`, `.deb`, AppImage, `.tar.gz` | Supported | Supported | Tested |
+| macOS arm64 | `.dmg` | Supported | Docker Desktop | Tested |
+| Windows x64 | `-setup.exe` | Supported | Docker Desktop / WSL2 | Tested |
+
+## Arch Linux
+
+paru installs and updates the `switchyard-bin` package from the PKGBUILD in `packaging/aur`. Add the repository to `~/.config/paru/paru.conf` once (copy `/etc/paru.conf` there first if you have no user config):
+
+```ini
+[switchyard]
+Url = https://github.com/kravchenski/switchyard
+Path = packaging/aur
+GenerateSrcinfo
+```
+
+Then:
+
+```bash
+paru -Sy --pkgbuilds && paru -S switchyard-bin
+```
+
+`paru -Syu` picks up new releases. The full walkthrough is in the [README](../README.md#arch-linux).
 
 ## Portable Commands
 

@@ -26,6 +26,8 @@
   OPENCODE_API_URL=http://localhost:3260
   OPENCODE_API_KEY=
   ```
+- **Decks**: the `switchyard-decks` skill (`src/agents/skills/decks/`) builds HTML and `.pptx` decks in eight styles from `styles.json`; `build.py styles <folder>` writes a preview gallery.
+- **Arch install**: `paru -Sy --pkgbuilds && paru -S switchyard-bin` after adding the `[switchyard]` repo (`Path = packaging/aur`) to paru.conf.
 - Supports OpenAI `/v1/chat/completions`, `/v1/responses`, Anthropic `/v1/messages`, model listing `/v1/models` and image generation `/v1/images/generations` (`/v1/images/models`) a Jev-style decision API `/v1/decisions` (also `/v1/systemone`) answered by Perplexity Decider v1.3 on NVIDIA and the router's decision log `/v1/gateway/decisions`.
 - **Instance check**: `GET /v1/gateway/instance?challenge=<64 hex>` returns `{"proof": hex(HMAC-SHA256(key, challenge bytes))}`; the key is 64 hex chars in `instance.key` beside the accounts secret: `dirname($ACCOUNTS_SECRET_FILE)` if set, else `$XDG_CONFIG_HOME/free-ai-gateway` (default `~/.config/free-ai-gateway`) on Linux, `~/Library/Application Support/Free AI Gateway` on macOS, `%APPDATA%\Free AI Gateway` on Windows.
 

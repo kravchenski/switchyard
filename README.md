@@ -14,7 +14,7 @@ Switchyard sends each request to the DeepSeek web chat and 25+ model APIs with f
 [![API](https://img.shields.io/badge/API-OpenAI%20%C2%B7%20Anthropic-111)](#api)
 [![License: MIT](https://img.shields.io/badge/license-MIT-111)](LICENSE)
 
-**[Download](https://github.com/kravchenski/switchyard/releases/latest)** · [Install](#install) · [Agents](#use-it-with-your-agent) · [Desktop app](#desktop-app) · [Providers](#providers) · [Routing](#routing) · [Decks](#science-decks) · [API](#api) · [FAQ](#faq)
+**[Download](https://github.com/kravchenski/switchyard/releases/latest)** · [Install](#install) · [Agents](#use-it-with-your-agent) · [Desktop app](#desktop-app) · [Providers](#providers) · [Routing](#routing) · [Decks](#decks) · [API](#api) · [FAQ](#faq)
 
 </div>
 
@@ -67,6 +67,29 @@ Rust + GPUI. Starts the gateway, keeps your keys encrypted, shows how every requ
 
 </td>
 </tr>
+<tr>
+<td valign="top">
+
+**Answers that finish**
+
+When a model goes quiet, returns nothing or drops mid-answer, the next one continues the same reply. No more typing "continue" ([how](#routing)).
+
+</td>
+<td valign="top">
+
+**Decks in eight styles**
+
+Ask your agent for a presentation: sourced slides, agenda, dashboards and charts as HTML and an editable `.pptx` ([see them](#decks)).
+
+</td>
+<td valign="top">
+
+**Your browser as a tool**
+
+With the Switchyard extension, agents open tabs, read pages, click, type and take screenshots in your Chrome ([setup](#browser-tools)).
+
+</td>
+</tr>
 </table>
 
 ## Install
@@ -80,10 +103,10 @@ Rust + GPUI. Starts the gateway, keeps your keys encrypted, shows how every requ
 <tr valign="top">
 <td>
 
-Get the installer for your system from the [latest release](https://github.com/kravchenski/switchyard/releases/latest) ([which file](#desktop-app)), or on Arch:
+Get the installer for your system from the [latest release](https://github.com/kravchenski/switchyard/releases/latest) ([which file](#desktop-app)), or on Arch [with paru](#arch-linux):
 
 ```bash
-paru -S switchyard-bin
+paru -Sy --pkgbuilds && paru -S switchyard-bin
 ```
 
 The gateway is bundled; Bun is not needed.
@@ -114,6 +137,30 @@ It listens on `127.0.0.1:3260`; set `GATEWAY_API_KEY` before publishing the port
 </td>
 </tr>
 </table>
+
+### Arch Linux
+
+The PKGBUILD lives in this repository, so paru installs and updates Switchyard straight from GitHub. Tell paru about the repository once:
+
+```bash
+mkdir -p ~/.config/paru
+[ -f ~/.config/paru/paru.conf ] || cp /etc/paru.conf ~/.config/paru/paru.conf
+cat >> ~/.config/paru/paru.conf <<'EOF'
+
+[switchyard]
+Url = https://github.com/kravchenski/switchyard
+Path = packaging/aur
+GenerateSrcinfo
+EOF
+```
+
+Then install it:
+
+```bash
+paru -Sy --pkgbuilds && paru -S switchyard-bin
+```
+
+`paru -Syu` updates it with the rest of the system and `paru -R switchyard-bin` removes it. Works on x86_64 and aarch64, including CachyOS, EndeavourOS and Manjaro. Without paru, take `switchyard-bin-<version>-1-x86_64.pkg.tar.zst` from the release and run `sudo pacman -U switchyard-bin-*.pkg.tar.zst`.
 
 ### Your first answer in three steps
 
@@ -207,7 +254,7 @@ Every [release](https://github.com/kravchenski/switchyard/releases) has installe
 
 | System | File | Install |
 |---|---|---|
-| Arch, CachyOS, Manjaro | `switchyard-bin-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U switchyard-bin-*.pkg.tar.zst`, or `paru -S switchyard-bin` for updates with `paru -Syu` ([setup](packaging/aur/README.md#install-with-paru)) |
+| Arch, CachyOS, Manjaro | `switchyard-bin-<version>-1-x86_64.pkg.tar.zst` | `paru -Sy --pkgbuilds && paru -S switchyard-bin` ([setup](#arch-linux)), or `sudo pacman -U switchyard-bin-*.pkg.tar.zst` |
 | Debian, Ubuntu | `switchyard-<version>-linux-x64.deb`, `-linux-arm64.deb` | `sudo apt install ./switchyard-*.deb` |
 | Any Linux | `switchyard-<version>-linux-x64.AppImage`, `-linux-arm64.AppImage` | `chmod +x switchyard-*.AppImage` and run it |
 | Any Linux, by hand | `switchyard-<version>-linux-x64.tar.gz`, `-linux-arm64.tar.gz` | unpack into `/` or a prefix; the app is `usr/bin/freeapi-desktop` |
@@ -248,9 +295,46 @@ Everything here has a free tier or works through your own signed-in web account.
 
 </details>
 
-## Science decks
+## Decks
 
-Connecting pi also installs the `switchyard-decks` skill and makes Meta Muse Ember 1.1 its default model when a provider serves it. Ask pi for a presentation and it builds an HTML deck drawn like an atlas plate, with a source behind every number, and the same deck as an editable `.pptx`.
+Connecting pi installs the `switchyard-decks` skill and makes Meta Muse Ember 1.1 its default model when a provider serves it. Ask pi for a presentation: it picks a style that fits the topic (or the one you name), researches the slides with a source behind every number, and builds an HTML deck plus the same deck as an editable `.pptx`.
+
+<p align="center">
+  <img src="docs/images/deck-tour.gif" alt="A five-slide deck about the James Webb Space Telescope in the Night style: the cover, a numbered agenda, a dashboard with the mirror size, distance and temperature next to a chart of Spitzer, Hubble and Webb mirrors, a big 6.5 m number and the NASA sources" width="900">
+  <br>
+  <sub>"Make a short deck on how Webb sees the first galaxies." Every number links to its NASA source. <a href="docs/examples/webb/deck.json">deck.json</a> · <a href="docs/examples/webb/deck.html">deck.html</a></sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/deck-showcase.jpg" alt="Four slides of the Webb deck: the cover, the agenda with four numbered sections, the dashboard with three key numbers and a bar chart, and the 6.5 m mirror number" width="900">
+</p>
+
+<p align="center">
+  <img src="docs/images/deck-styles.jpg" alt="The same dashboard slide in all eight styles: Atlas, Terminal, Ledger and Clay on the top row, Signal, Harbor, Moss and Night on the bottom row" width="900">
+  <br>
+  <sub>One dashboard slide in all eight styles.</sub>
+</p>
+
+| Style | For | Look |
+|---|---|---|
+| `atlas` | science, medicine, lectures | white paper, serif titles, one red accent |
+| `terminal` | data, metrics, technical audits | grid paper, monospaced upper-case titles, green |
+| `ledger` | finance, investor updates, board packs | near-black pages, ivory type, gold |
+| `clay` | business, workshops, people topics | warm paper, terracotta cover, soft serif |
+| `signal` | marketing, pitches, launches | black and white, condensed headlines, one red |
+| `harbor` | education, courses, thesis defences | navy type, teal accent, clean sans |
+| `moss` | strategy, sustainability, policy | pale green paper, forest ink, bookish serif |
+| `night` | technology, product, architecture | dark slate on a faint grid, one blue |
+
+Say "make it like the black and gold one" or name the style, or let the agent choose by topic. It can also write `styles.html`, a gallery with a live preview of every style filtered by category, and show it to you before it starts.
+
+<p align="center">
+  <img src="docs/images/deck-covers.jpg" alt="The cover slide of each style: dark, light, black, terracotta, black with condensed type, navy, forest green and dark slate" width="900">
+</p>
+
+**Slides it can make:** a cover with a bleeding picture, claims with a picture or a chart, one big number, an agenda, a dashboard of key numbers next to a chart, a key-number card over a picture, grouped bar charts with a legend, and a sources page. Before handing the deck over, the build reports numbers without a source, pictures without a credit, overlong titles and text-only slides, and the agent fixes them.
+
+### Science plates
 
 <p align="center">
   <img src="docs/images/deck-plate.jpg" alt="A topic plate about the human heart: a labelled 3D BodyParts3D model, a three-step tour with a prediction question, the parts search with Isolate and Fly to it, and a quiz that asks to name the highlighted valve" width="900">
@@ -282,7 +366,9 @@ Ask for `auto` and Switchyard builds the chain from what the request carries:
 | tools | DeepSeek, then strong API models with native tool calling |
 | images and tools | the image chain; tools are passed natively wherever the model supports them |
 
-`auto` is the only virtual model name. When a model fails to open, returns an empty reply, drops the connection or stops sending mid-answer, `auto` moves to the next model in the chain; if part of the answer was already sent, the next model is asked to continue from where it stopped, so the client sees one reply.
+`auto` is the only model name you need: images and tools are handled inside it, no separate `vision` or `agent` model.
+
+**Answers that finish.** A model that fails to open, returns an empty reply or only thinking, drops the connection or stops sending mid-answer is put on a short cooldown and the next model in the chain takes over. If part of the answer already reached your agent, the next model gets that part and continues from where it stopped, so your agent sees one reply instead of a cut-off one. Up to three hand-overs per answer; a model that already started a tool call is not handed over, because half a tool call cannot be continued. Ask for an exact model name and Switchyard never switches.
 
 ```mermaid
 sequenceDiagram
@@ -294,8 +380,12 @@ sequenceDiagram
   S->>D: 1st: the web chat
   D--xS: rate limited
   S->>N: next: the fastest API model
-  N-->>S: first token
+  N-->>S: first tokens
   S-->>C: streamed answer
+  N--xS: stops mid-answer
+  S->>N: the next model, with the partial answer: continue
+  N-->>S: the rest
+  S-->>C: one reply, no "continue" needed
   Note over S,N: Every attempt lands in /v1/gateway/decisions
 ```
 
@@ -457,7 +547,7 @@ Switchyard is MIT-licensed and runs on your machine. The models come from free A
 <summary><b>Which model should I ask for?</b></summary>
 <br>
 
-`auto`. It looks at what the request carries (text, images, tools) and builds a chain of models that can handle it, then falls back along that chain. Name a model from `/v1/models` only when you want that exact one.
+`auto`. It looks at what the request carries (text, images, tools) and builds a chain of models that can handle it, then falls back along that chain, even in the middle of an answer. Name a model from `/v1/models` only when you want that exact one.
 
 </details>
 
@@ -484,6 +574,14 @@ Switchyard keeps each account in one chat, sends one message at a time and pause
 <br>
 
 The desktop app's Requests page shows every request; click one for its route. From a terminal: `curl localhost:3260/v1/gateway/decisions`. Each decision lists the skipped candidates and why, every attempt with its error and time, and the model that answered.
+
+</details>
+
+<details>
+<summary><b>Why did one answer come from two models?</b></summary>
+<br>
+
+The first model stopped mid-answer (an error, a dropped connection, or no new text for 60 s from an API model or 150 s from the web chat), so `auto` handed the partial answer to the next model and asked it to continue. The decision log shows both: open the request on the Requests page or read `/v1/gateway/decisions`, where the second decision carries `recovery` in its details with the reason.
 
 </details>
 
