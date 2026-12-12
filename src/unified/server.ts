@@ -8,7 +8,7 @@ import crypto from 'crypto';
 
 import { isEmptyToolCallResponse } from '../providers/deepseek/client.ts';
 import { conversationalShellText, describesShellCommand, stripEmptyFences, stripLeadingCallTail, hasFabricatedTranscript, isBrokenToolCall, parseToolCallJson, recoverBrokenBashToolCall, stripFabricatedTranscript, stripRejectedToolCalls, toolsToPrompt } from '../core/tools/tool-calls.ts';
-import { bearerToken, isLocalPeer, isLocalRequest, parseOrigins, parsePeers, tokenMatches } from '../gateway/security.ts';
+import { bearerToken, isExtensionOrigin, isLocalPeer, isLocalRequest, parseOrigins, parsePeers, tokenMatches } from '../gateway/security.ts';
 import { chatResponseToResponses, responsesToChatRequest } from '../gateway/responses.ts';
 import { ResponsesStreamTranslator } from '../gateway/responses-stream.ts';
 import { anthropicError, anthropicToChatRequest, chatToAnthropicMessage, estimateInputTokens } from '../api/anthropic/messages.ts';
@@ -683,7 +683,10 @@ const browserHub = new BrowserHub({
     },
 });
 
-app.get(BROWSER_BRIDGE_PATH, upgradeWebSocket(() => {
+app.get(BROWSER_BRIDGE_PATH, async (c, next) => {
+    if (isExtensionOrigin(c.req.header('origin') ?? null, trustedOrigins)) return next();
+    return c.json({ error: { message: 'Only the Switchyard browser extension can connect to the bridge', type: 'permission_error' } }, 403);
+}, upgradeWebSocket(() => {
     let socket: BridgeSocket | undefined;
     return {
         onOpen(_event, ws) {

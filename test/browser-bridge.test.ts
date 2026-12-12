@@ -6,10 +6,13 @@ import { websocket } from 'hono/bun';
 
 import { BrowserHub, type BridgeSocket, type BrowserToolDefinition } from '../src/browser-bridge/hub.ts';
 import { handleMcpPost } from '../src/browser-bridge/mcp.ts';
+import { SWITCHYARD_EXTENSION_ORIGIN } from '../src/config.ts';
 
 const tools: BrowserToolDefinition[] = [
     { name: 'tabs_list', description: 'List tabs', inputSchema: { type: 'object', properties: {} } },
 ];
+
+const BunWebSocket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => WebSocket;
 
 function fakeSocket() {
     const sent: any[] = [];
@@ -151,8 +154,19 @@ describe('bridge over the unified server', () => {
         expect(response.status).toBe(401);
     });
 
+    const upgrade = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${server.port}/browser/ws?key=${encodeURIComponent(key)}`, {
+        headers: { upgrade: 'websocket', connection: 'Upgrade', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', 'sec-websocket-version': '13', ...headers },
+    });
+
+    test('refuses a WebSocket from a web page or without an origin', async () => {
+        expect((await upgrade({})).status).toBe(403);
+        expect((await upgrade({ origin: 'http://localhost:5173' })).status).toBe(403);
+        expect((await upgrade({ origin: 'http://127.0.0.1:3260' })).status).toBe(403);
+        expect((await upgrade({ origin: 'chrome-extension://someoneelse' })).status).toBe(403);
+    });
+
     test('routes an MCP tool call to a connected extension and back', async () => {
-        const socket = new WebSocket(`ws://127.0.0.1:${server.port}/browser/ws?key=${encodeURIComponent(key)}`);
+        const socket = new BunWebSocket(`ws://127.0.0.1:${server.port}/browser/ws?key=${encodeURIComponent(key)}`, { headers: { origin: SWITCHYARD_EXTENSION_ORIGIN } });
         await new Promise((resolve, reject) => {
             socket.onopen = resolve;
             socket.onerror = reject;

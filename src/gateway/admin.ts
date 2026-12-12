@@ -4,6 +4,7 @@ import type { ApiKeyCredential, Credential } from '../core/accounts/credential-s
 import type { ProviderOverview } from '../core/accounts/overview.ts';
 import { normalizeToken } from '../core/accounts/token.ts';
 import type { CustomProvider } from '../providers/custom.ts';
+import { isNativeClient } from './security.ts';
 
 export type SecretState = 'environment' | 'file' | 'env-file' | 'keyring' | 'missing' | 'locked';
 
@@ -67,10 +68,6 @@ function failure(c: Context, status: 400 | 403 | 404, message: string) {
 async function body(c: Context): Promise<Record<string, unknown>> {
     const value = await c.req.json().catch(() => undefined);
     return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
-function isNativeClient(request: Request) {
-    return !request.headers.has('origin') && !request.headers.has('sec-fetch-site');
 }
 
 export function createAdminRoutes(deps: AdminDeps) {
