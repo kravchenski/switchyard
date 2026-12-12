@@ -120,4 +120,54 @@ describe('science deck kit', () => {
       await rm(dir, { recursive: true, force: true });
     }
   }, 120000);
+
+  test('lists the styles and writes a gallery that previews each one', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'switchyard-styles-'));
+    try {
+      const run = Bun.spawnSync(['python3', BUILD, 'styles', dir]);
+      const styles = JSON.parse(run.stdout.toString()) as Array<{ id: string; name: string; category: string; description: string }>;
+      expect(styles.map(style => style.id)).toContain('atlas');
+      expect(styles.length).toBeGreaterThanOrEqual(6);
+      for (const style of styles) expect(style.name && style.category && style.description).toBeTruthy();
+      const gallery = await readFile(join(dir, 'styles.html'), 'utf8');
+      for (const style of styles) expect(gallery).toContain(style.name);
+      expect(gallery).not.toContain('__DECK__');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('applies the chosen style and lets the deck theme override its colors', async () => {
+    const styles = JSON.parse(await readFile(join(import.meta.dir, '..', 'src', 'agents', 'skills', 'decks', 'styles.json'), 'utf8'));
+    const { dir, code, report } = await build({ title: 'Heart', style: 'ledger', theme: { accent: '#123456' }, pptx: false, sources: { hall: 'Hall (2020).' }, slides: [{ type: 'title' }, topic({ aorta: {} }), { type: 'sources' }] });
+    try {
+      expect(report.problems).toEqual([]);
+      expect(code).toBe(0);
+      const html = await readFile(join(dir, 'deck.html'), 'utf8');
+      expect(html).toContain(`"paper": "${styles.ledger.colors.paper}"`);
+      expect(html).toContain('"accent": "#123456"');
+      expect(html).toContain(JSON.stringify(styles.ledger.display).slice(1, -1).slice(0, 12));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('reports a style that does not exist', async () => {
+    const { dir, report } = await build({ title: 'Heart', style: 'neon', pptx: false, sources: { hall: 'Hall (2020).' }, slides: [{ type: 'title' }, topic({ aorta: {} }), { type: 'sources' }] });
+    await rm(dir, { recursive: true, force: true });
+    expect(report.problems.join('\n')).toContain('unknown style "neon"; pick one of: atlas');
+  });
+
+  test.if(Boolean(Bun.which('uv')))('writes the style fonts and colors into the PowerPoint theme', async () => {
+    const styles = JSON.parse(await readFile(join(import.meta.dir, '..', 'src', 'agents', 'skills', 'decks', 'styles.json'), 'utf8'));
+    const { dir, report } = await build({ title: 'Heart', style: 'signal', sources: { hall: 'Hall (2020).' }, slides: [{ type: 'title' }, { type: 'claim', title: 'Two pumps', points: ['The left one is stronger [hall]'], chart: { categories: ['Left', 'Right'], series: [{ name: 'mmHg', values: [120, 25] }] } }, { type: 'sources' }] });
+    try {
+      expect(report.written).toContain('deck.pptx');
+      const read = Bun.spawnSync(['python3', '-c', 'import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);t=[n for n in z.namelist() if n.startswith("ppt/theme/")][0];print(z.read(t).decode());print(z.read("ppt/slides/slide1.xml").decode())', join(dir, 'deck.pptx')]).stdout.toString();
+      expect(read).toContain(`typeface="${styles.signal.pptx.display}"`);
+      expect(read).toContain(styles.signal.colors.cover.slice(1).toUpperCase());
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 120000);
 });
