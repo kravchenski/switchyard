@@ -282,7 +282,7 @@ Ask for `auto` and Switchyard builds the chain from what the request carries:
 | tools | DeepSeek, then strong API models with native tool calling |
 | images and tools | the image chain; tools are passed natively wherever the model supports them |
 
-`agent` and `vision` still work as names for `auto`, so existing agent configs keep running.
+`auto` is the only virtual model name. When a model fails to open, returns an empty reply, drops the connection or stops sending mid-answer, `auto` moves to the next model in the chain; if part of the answer was already sent, the next model is asked to continue from where it stopped, so the client sees one reply.
 
 ```mermaid
 sequenceDiagram

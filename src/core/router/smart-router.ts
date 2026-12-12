@@ -1,5 +1,5 @@
 import { ProviderError, type ProviderErrorKind } from '../providers/errors.ts';
-import type { ChatChunk, ChatRequest, Provider, ProviderStream } from '../providers/provider.ts';
+import type { ChatChunk, ChatMessage, ChatRequest, Provider, ProviderStream } from '../providers/provider.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import { primeChunks } from '../streaming/sse.ts';
 import type { RouteAttempt, RoutingDecision, SkippedRoute } from './decisions.ts';
@@ -15,7 +15,7 @@ export function isVirtualModel(model: string): model is VirtualModel {
 }
 
 export function chainFor(model: string, request: { images: boolean; tools: boolean }, ready: (chain: VirtualModel) => boolean) {
-  if (!isVirtualModel(model)) return model;
+  if (model !== AUTO_MODEL) return model;
   if (request.images && ready(VISION_MODEL)) return VISION_MODEL;
   if (request.tools && ready(AGENT_MODEL)) return AGENT_MODEL;
   return AUTO_MODEL;
@@ -26,6 +26,8 @@ const NOT_MODEL_FAULTS: ProviderErrorKind[] = ['rate_limit', 'quota_exhausted', 
 const MODEL_TIMEOUT_COOLDOWN_MS = 10 * 60_000;
 const WEB_TIMEOUT_COOLDOWN_MS = 2 * 60_000;
 const MAX_ROUTES_IN_FLIGHT = 2;
+const MAX_RECOVERIES = 3;
+const CONTINUE_PROMPT = 'Your previous reply was cut off. Continue exactly where it stopped, without repeating anything you already wrote.';
 
 export interface SmartRouterOptions {
   firstChunkTimeoutMs?: number;
@@ -51,8 +53,11 @@ export function decisionIdOf(error: unknown) {
 }
 
 class FirstChunkTimeout extends Error {}
+class EmptyReply extends Error {}
+class StalledReply extends Error {}
 
-type Primed = { stream: ProviderStream; chunks: Awaited<ReturnType<typeof primeChunks>>; latencyMs: number };
+type Primed = { stream: ProviderStream; chunks: Awaited<ReturnType<typeof primeChunks>>; latencyMs: number; controller: AbortController };
+type Opened = Omit<Primed, 'latencyMs'> & { route: Route };
 type Settled = { ok: true; value: Primed } | { ok: false; error: unknown };
 
 interface Launch {
@@ -114,17 +119,17 @@ export class SmartRouter {
   }
 
   knows(model: string) {
-    return isVirtualModel(model) || Boolean(this.registry.resolve(model));
+    return model === AUTO_MODEL || Boolean(this.registry.resolve(model));
   }
 
-  routes(model: string, preferredModel?: string, skipped: SkippedRoute[] = [], ownChainOnly = false): Route[] {
+  routes(model: string, preferredModel?: string, skipped: SkippedRoute[] = [], ownChainOnly = false, tried: ReadonlySet<string> = new Set()): Route[] {
     if (!isVirtualModel(model)) {
       const provider = this.registry.resolve(model);
       return provider ? [{ provider, model }] : [];
     }
     this.options.prepareAuto?.();
     const now = this.now();
-    const chain = model === VISION_MODEL && !ownChainOnly ? this.visionWithFallback() : this.autoChain(model);
+    const chain = (model === VISION_MODEL && !ownChainOnly ? this.visionWithFallback() : this.autoChain(model)).filter(candidate => !tried.has(candidate));
     const candidates = preferredModel && chain.includes(preferredModel)
       ? [preferredModel, ...chain.filter(candidate => candidate !== preferredModel)]
       : chain;
@@ -156,7 +161,7 @@ export class SmartRouter {
       controller.abort();
       pending.then(late => late.chunks.return(undefined), () => undefined);
     });
-    return { ...result, latencyMs: this.now() - startedAt };
+    return { ...result, latencyMs: this.now() - startedAt, controller };
   }
 
   private succeeded(route: Route, latencyMs: number) {
@@ -170,6 +175,7 @@ export class SmartRouter {
     if (modelMissing) this.registry.availability.markUnavailable(route.model, error.message);
     if (!coolDown) return;
     if (error instanceof FirstChunkTimeout) this.modelCooldownUntil.set(route.model, { until: this.now() + (route.provider.fallback ? MODEL_TIMEOUT_COOLDOWN_MS : WEB_TIMEOUT_COOLDOWN_MS), reason: 'a timeout' });
+    else if (error instanceof EmptyReply || error instanceof StalledReply) this.modelCooldownUntil.set(route.model, { until: this.now() + (route.provider.fallback ? MODEL_TIMEOUT_COOLDOWN_MS : WEB_TIMEOUT_COOLDOWN_MS), reason: error instanceof EmptyReply ? 'an empty reply' : 'a stalled reply' });
     else if (route.provider.fallback && error instanceof ProviderError && error.kind === 'upstream' && (error.status ?? 0) >= 500) this.modelCooldownUntil.set(route.model, { until: this.now() + PROVIDER_COOLDOWN_MS, reason: `an error (HTTP ${error.status})` });
     else if (!modelMissing) this.cooldownUntil.set(route.provider.id, this.now() + PROVIDER_COOLDOWN_MS);
   }
@@ -189,8 +195,65 @@ export class SmartRouter {
   }
 
   async open(model: string, build: (route: Route) => ChatRequest, preferredModel?: string, details?: Record<string, unknown>, ownChainOnly = false): Promise<RoutedStream> {
+    const opened = await this.openRoute(model, build, preferredModel, details, ownChainOnly, new Set());
+    if (!isVirtualModel(model)) return opened;
+    return { ...opened, chunks: this.recovering(opened, model, build, details, ownChainOnly) };
+  }
+
+  private async *recovering(first: RoutedStream & Opened, model: string, build: (route: Route) => ChatRequest, details: Record<string, unknown> | undefined, ownChainOnly: boolean): AsyncGenerator<ChatChunk> {
+    const tried = new Set<string>();
+    let current: Opened = first;
+    let written = '';
+    let answered = false;
+    for (let recovery = 1; ; recovery++) {
+      let toolCalled = false;
+      let failure: unknown;
+      try {
+        for await (const chunk of this.watched(current)) {
+          if (chunk.type === 'tool_call') toolCalled = answered = true;
+          if (chunk.type === 'content') {
+            written += chunk.text;
+            answered ||= chunk.text.trim().length > 0;
+          }
+          yield chunk;
+        }
+        if (answered) return;
+        failure = new EmptyReply(`${current.route.model} returned an empty reply`);
+      } catch (error) {
+        if (toolCalled) throw error;
+        failure = error;
+      }
+      this.recordFailure(current.route, failure, true);
+      tried.add(current.route.model);
+      if (recovery > MAX_RECOVERIES) throw failure;
+      const resume: ChatMessage[] = written ? [{ role: 'assistant', content: written }, { role: 'user', content: CONTINUE_PROMPT }] : [];
+      const resumed = (route: Route) => {
+        const request = build(route);
+        return resume.length ? { ...request, messages: [...request.messages, ...resume] } : request;
+      };
+      current = await this.openRoute(model, resumed, undefined, { ...details, recovery: { attempt: recovery, after: errorText(failure), resumedChars: written.length } }, ownChainOnly, tried)
+        .catch(() => { throw failure; });
+    }
+  }
+
+  private async *watched(opened: Opened): AsyncGenerator<ChatChunk> {
+    const stallMs = this.firstChunkTimeout(opened.route);
+    const iterator = opened.chunks;
+    try {
+      while (true) {
+        const next = await withTimeout(iterator.next(), stallMs, () => opened.controller.abort())
+          .catch(error => { throw error instanceof FirstChunkTimeout ? new StalledReply(`${opened.route.model} stopped answering for ${stallMs} ms`) : error; });
+        if (next.done) return;
+        yield next.value;
+      }
+    } finally {
+      void iterator.return(undefined).catch(() => undefined);
+    }
+  }
+
+  private async openRoute(model: string, build: (route: Route) => ChatRequest, preferredModel: string | undefined, details: Record<string, unknown> | undefined, ownChainOnly: boolean, tried: ReadonlySet<string>): Promise<RoutedStream & Opened> {
     const skipped: SkippedRoute[] = [];
-    let routes = this.routes(model, preferredModel, skipped, ownChainOnly);
+    let routes = this.routes(model, preferredModel, skipped, ownChainOnly, tried);
     const virtual = isVirtualModel(model);
     const mode: RoutingDecision['mode'] = virtual ? 'fallback' : 'direct';
     if (!routes.length) {
@@ -199,9 +262,9 @@ export class SmartRouter {
     }
     const failures: string[] = [];
     const attempts: RouteAttempt[] = [];
-    const finish = (route: Route, result: { stream: ProviderStream; chunks: Awaited<ReturnType<typeof primeChunks>> }): RoutedStream => {
+    const finish = (route: Route, result: Omit<Opened, 'route'>): RoutedStream & Opened => {
       const decisionId = this.decide(model, mode, preferredModel, skipped, attempts, route, undefined, details);
-      return { ...result.stream, chunks: result.chunks, route, ...(typeof decisionId === 'number' ? { decisionId } : {}) };
+      return { ...result.stream, stream: result.stream, chunks: result.chunks, controller: result.controller, route, ...(typeof decisionId === 'number' ? { decisionId } : {}) };
     };
     const fail = (error: unknown): never => {
       throw withDecision(error, this.decide(model, mode, preferredModel, skipped, attempts, undefined, error, details));
@@ -275,7 +338,7 @@ export class SmartRouter {
         this.succeeded(launch.route, settled.value.latencyMs);
         attempts.push({ model: launch.route.model, provider: launch.route.provider.id, outcome: 'chosen', latencyMs: settled.value.latencyMs });
         for (const other of running) this.cancel(other, attempts);
-        return { stream: settled.value.stream, chunks: settled.value.chunks, route: launch.route };
+        return { ...settled.value, route: launch.route };
       }
       attempts.push(failedAttempt(launch.route, settled.error, this.now() - launch.startedAt));
       this.recordFailure(launch.route, settled.error, true);
@@ -296,10 +359,10 @@ export class SmartRouter {
         try {
           const request = build(route);
           const timeout = only ? undefined : this.firstChunkTimeout(route);
-          const { stream, chunks, latencyMs } = await this.attempt(route, () => request, new AbortController(), timeout && timeout + (route.provider.extraTimeMs?.(request) ?? 0));
-          this.succeeded(route, latencyMs);
-          attempts.push({ model: route.model, provider: route.provider.id, outcome: 'chosen', latencyMs });
-          return { stream, chunks, route };
+          const primed = await this.attempt(route, () => request, new AbortController(), timeout && timeout + (route.provider.extraTimeMs?.(request) ?? 0));
+          this.succeeded(route, primed.latencyMs);
+          attempts.push({ model: route.model, provider: route.provider.id, outcome: 'chosen', latencyMs: primed.latencyMs });
+          return { ...primed, route };
         } catch (error) {
           attempts.push(failedAttempt(route, error, this.now() - startedAt));
           if (tryIndex < tries && error instanceof ProviderError && error.kind === 'unavailable') continue;

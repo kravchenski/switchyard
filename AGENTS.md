@@ -17,7 +17,7 @@
 - **Endpoint**: `http://localhost:3260/v1` (bearer token only when `GATEWAY_API_KEY` is set)
 - **Models**:
   - `auto` — the DeepSeek web chat, then flagship API models; requests with images use only image-capable models, requests with tools add strong API models with native tool calling; the default model when the desktop app connects an agent
-  - `agent`, `vision` — accepted as names for `auto` and routed the same way
+  - `auto` is the only virtual name; when a model fails, returns nothing or stops mid-answer, `auto` continues the same reply on the next model
   - the DeepSeek web chat in `auto` uses its fastest model unless one is picked on the desktop Settings page
   - `deepseek-*` — DeepSeek web (default, reasoner, expert, search), signed in with a token pasted in the desktop app
   - `moonshotai/*`, `z-ai/*`, `deepseek-ai/*`, `nvidia/*` — NVIDIA API fallback

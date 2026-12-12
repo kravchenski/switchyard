@@ -140,10 +140,8 @@ export async function loadAvailableModels(baseUrl: string, apiKey?: string): Pro
     return { ids: FALLBACK_MODELS };
 }
 
-const ALIAS_MODELS = new Set(['vision', 'agent']);
-
 export function agentModelIds(modelIds: string[]) {
-    const listed = modelIds.filter(id => !ALIAS_MODELS.has(id) && !id.includes('/'));
+    const listed = modelIds.filter(id => !id.includes('/'));
     return listed.length ? listed : modelIds;
 }
 
