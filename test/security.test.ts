@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { bearerToken, isExtensionOrigin, isForwardableResponseHeader, isFromWebPage, isJsonRequest, isLocalPeer, isLocalRequest, isLoopbackAddress, parseOrigins, parsePeers, tokenMatches } from '../src/gateway/security.ts';
+import { bearerToken, isExtensionOrigin, isForwardableResponseHeader, isFromWebPage, isJsonRequest, isLocalPeer, isLocalRequest, isLoopbackAddress, isSameOrigin, parseOrigins, parsePeers, tokenMatches } from '../src/gateway/security.ts';
 
 describe('security boundaries', () => {
     test('protects the gateway with timing-safe bearer checks', () => {
@@ -171,5 +171,17 @@ describe('isJsonRequest', () => {
         expect(json('application/x-www-form-urlencoded')).toBeFalse();
         expect(json('multipart/form-data; boundary=x')).toBeFalse();
         expect(json()).toBeFalse();
+    });
+});
+
+describe('isSameOrigin', () => {
+    const same = (origin?: string) => isSameOrigin(new Request('http://127.0.0.1:3260/v1/chat/completions', { headers: { host: '127.0.0.1:3260', ...(origin ? { origin } : {}) } }));
+
+    test('matches only the gateway origin', () => {
+        expect(same('http://127.0.0.1:3260')).toBeTrue();
+        expect(same('http://127.0.0.1:5173')).toBeFalse();
+        expect(same('http://localhost:3260')).toBeFalse();
+        expect(same('https://127.0.0.1:3260')).toBeFalse();
+        expect(same()).toBeFalse();
     });
 });

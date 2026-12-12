@@ -8,7 +8,7 @@ import crypto from 'crypto';
 
 import { isEmptyToolCallResponse } from '../providers/deepseek/client.ts';
 import { conversationalShellText, describesShellCommand, stripEmptyFences, stripLeadingCallTail, hasFabricatedTranscript, isBrokenToolCall, parseToolCallJson, recoverBrokenBashToolCall, stripFabricatedTranscript, stripRejectedToolCalls, toolsToPrompt } from '../core/tools/tool-calls.ts';
-import { bearerToken, isExtensionOrigin, isFromWebPage, isJsonRequest, isLocalPeer, isLocalRequest, parseOrigins, parsePeers, tokenMatches } from '../gateway/security.ts';
+import { bearerToken, isExtensionOrigin, isFromWebPage, isJsonRequest, isLocalPeer, isLocalRequest, isSameOrigin, parseOrigins, parsePeers, tokenMatches } from '../gateway/security.ts';
 import { chatResponseToResponses, responsesToChatRequest } from '../gateway/responses.ts';
 import { ResponsesStreamTranslator } from '../gateway/responses-stream.ts';
 import { anthropicError, anthropicToChatRequest, chatToAnthropicMessage, estimateInputTokens } from '../api/anthropic/messages.ts';
@@ -104,6 +104,11 @@ app.use('*', bodyLimit({
     maxSize: maxBodyBytes,
     onError: (c) => c.json({ error: { message: 'Request body too large', type: 'invalid_request_error' } }, 413),
 }));
+
+app.on('POST', ['/v1/*', '/api/*'], async (c, next) => {
+    if (!isFromWebPage(c.req.raw, trustedOrigins) || isSameOrigin(c.req.raw)) return next();
+    return c.json({ error: { message: 'Web pages from other origins cannot call the model API', type: 'permission_error' } }, 403);
+});
 
 app.on(['POST', 'PUT', 'PATCH', 'DELETE'], '/v1/gateway/*', async (c, next) => {
     if (!isFromWebPage(c.req.raw, trustedOrigins)) return next();

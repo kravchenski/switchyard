@@ -113,6 +113,12 @@ export function isFromWebPage(request: Request, trustedOrigins: ReadonlySet<stri
     return !isNativeClient(request) && !isExtensionOrigin(request.headers.get('origin'), trustedOrigins);
 }
 
+export function isSameOrigin(request: Request) {
+    const url = new URL(request.url);
+    const host = request.headers.get('host') ?? url.host;
+    return request.headers.get('origin')?.toLowerCase() === `${url.protocol}//${host}`.toLowerCase();
+}
+
 export function isJsonRequest(request: Request) {
     const type = request.headers.get('content-type') ?? '';
     return type.split(';')[0]!.trim().toLowerCase() === 'application/json';
