@@ -751,6 +751,21 @@ export function isUnparsedToolCall(text: string, tools: any = null) {
     return TOOL_CALL_MARKUP.test(text) && !parseToolCallJson(text, tools);
 }
 
+const SHELL_TOOL = /^(?:bash|shell|sh|terminal|exec|execute|run_command|run_shell_command|run_terminal_cmd)$/i;
+const ANNOUNCED_CALL = /\b(?:let'?s|let me|i'?ll|i will|i'm going to|now i'?ll|next,? i'?ll)\s+(?:call|run|execute|check|use|invoke|try)\b|^\s*(?:running|executing|calling)\b/im;
+const COMMAND_LINE = /^\s*(?:\$\s*)?(?:sudo\s+)?(?:python3?|pip3?|uv|ls|cat|which|echo|cd|pwd|git|npm|npx|pnpm|yarn|bun|bunx|node|deno|grep|rg|find|curl|wget|sed|awk|head|tail|mkdir|rm|cp|mv|touch|chmod|apt|apt-get|pacman|brew|docker|make|cargo|go|pytest|soffice|libreoffice|==\s)/m;
+
+function toolName(tool: any) {
+    return String(tool?.function?.name ?? tool?.name ?? '');
+}
+
+export function describesShellCommand(text: string, tools: any = null) {
+    if (!Array.isArray(tools) || !tools.some(tool => SHELL_TOOL.test(toolName(tool)))) return false;
+    if (!text.trim() || parseToolCallJson(text, tools)) return false;
+    return ANNOUNCED_CALL.test(text) && COMMAND_LINE.test(text.replace(/```[a-z]*\n?/gi, ''));
+}
+
+
 export function deniesTool(text: string) {
     return TOOL_DENIAL.test(text);
 }

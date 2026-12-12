@@ -7,7 +7,7 @@ import { upgradeWebSocket, websocket } from 'hono/bun';
 import crypto from 'crypto';
 
 import { isEmptyToolCallResponse } from '../providers/deepseek/client.ts';
-import { conversationalShellText, stripEmptyFences, stripLeadingCallTail, hasFabricatedTranscript, isBrokenToolCall, parseToolCallJson, recoverBrokenBashToolCall, stripFabricatedTranscript, stripRejectedToolCalls, toolsToPrompt } from '../core/tools/tool-calls.ts';
+import { conversationalShellText, describesShellCommand, stripEmptyFences, stripLeadingCallTail, hasFabricatedTranscript, isBrokenToolCall, parseToolCallJson, recoverBrokenBashToolCall, stripFabricatedTranscript, stripRejectedToolCalls, toolsToPrompt } from '../core/tools/tool-calls.ts';
 import { bearerToken, isLocalPeer, isLocalRequest, parseOrigins, parsePeers, tokenMatches } from '../gateway/security.ts';
 import { chatResponseToResponses, responsesToChatRequest } from '../gateway/responses.ts';
 import { ResponsesStreamTranslator } from '../gateway/responses-stream.ts';
@@ -330,8 +330,9 @@ const TOOL_FORMAT_NUDGE = {
     content: 'Your last tool call did not reach the tools. The tools listed in the instructions are available to you: call the one you need by writing the JSON {"tool_calls":[{"name":"<tool name>","arguments":{...}}]} exactly as described, without <tool_call> tags.',
 };
 
-function nudgeFor(content: string, tools: Array<Record<string, any>> | null) {
+function nudgeFor(content: string, tools: Array<Record<string, any>> | null, reasoning = '') {
     if (isBrokenToolCall(content, tools)) return TOOL_FORMAT_NUDGE;
+    if (describesShellCommand(content, tools) || (!content.trim() && describesShellCommand(reasoning, tools))) return TOOL_FORMAT_NUDGE;
     if (needsNudge(content) || announcesAction(content, tools)) return EMPTY_REPLY_NUDGE;
     return undefined;
 }
@@ -528,7 +529,7 @@ function handleProviderStream(
         }
         let nativeCalls = assembler.result();
 
-        const nudge = captureToolCalls && !nativeCalls.length ? nudgeFor(content, combinedTools) : undefined;
+        const nudge = captureToolCalls && !nativeCalls.length ? nudgeFor(content, combinedTools, reasoning) : undefined;
         if (nudge) {
             ({ content, reasoning, toolCalls: nativeCalls } = await collectChunks((await retry(nudge)).chunks));
             sentContent = 0;
@@ -936,7 +937,7 @@ app.post('/api/chat/completions', async (c) => {
         let nativeCalls: ToolCall[] = [];
         try {
             ({ content, reasoning, toolCalls: nativeCalls } = await collectChunks(first.chunks));
-            const nudge = captureToolCalls && !nativeCalls.length ? nudgeFor(content, combinedTools) : undefined;
+            const nudge = captureToolCalls && !nativeCalls.length ? nudgeFor(content, combinedTools, reasoning) : undefined;
             if (nudge) {
                 const retried = await open(nudge);
                 ({ content, reasoning, toolCalls: nativeCalls } = await collectChunks(retried.chunks));

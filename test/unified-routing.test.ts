@@ -507,6 +507,28 @@ describe('unified server routing', () => {
     expect(deltas.at(-1).finish_reason).toBe('tool_calls');
   });
 
+  test('retries when the model announces a command and writes it as text, even after streaming it', async () => {
+    replies.push([
+      { type: 'content', text: "Let's call: read slides skill, bash check env.\n\n" },
+      { type: 'content', text: "== python-pptx =='; python3 -c 'import pptx; print(pptx.__version__)' 2>&1 | tail -2; which soffice libreoffice 2>&1 | head -3" },
+    ]);
+    replies.push([{ type: 'content', text: '{"tool_calls":[{"name":"bash","arguments":{"command":"which soffice"}}]}' }]);
+    const text = await (await chat({ tools: bashTool, stream: true })).text();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.messages.at(-1)!.content).toContain('did not reach the tools');
+    const calls = sseDeltas(text).flatMap(choice => choice.delta.tool_calls ?? []);
+    expect(JSON.parse(calls[0].function.arguments)).toEqual({ command: 'which soffice' });
+  });
+
+  test('retries when the command sits only in the reasoning and the answer is empty', async () => {
+    replies.push([{ type: 'reasoning', text: "Let me check the environment.\npython3 -c 'import pptx' 2>&1 | tail -2" }]);
+    replies.push([{ type: 'content', text: '{"tool_calls":[{"name":"bash","arguments":{"command":"python3 -c \'import pptx\'"}}]}' }]);
+    const body = await (await chat({ tools: bashTool })).json() as any;
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.messages.at(-1)!.content).toContain('did not reach the tools');
+    expect(body.choices[0].message.tool_calls[0].function.name).toBe('bash');
+  });
+
   test('holds back and retries the tail of a tool call whose start the web chat swallowed', async () => {
     replies.push([{ type: 'content', text: ', "slides.md")\\n    print(\\"done\\")"}}]}' }]);
     replies.push([{ type: 'content', text: '{"tool_calls":[{"name":"bash","arguments":{"command":"ls"}}]}' }]);
